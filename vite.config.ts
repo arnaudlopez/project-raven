@@ -16,11 +16,17 @@ export default defineConfig({
             outDir: 'dist/main',
             rollupOptions: {
               external: [
+                // Premium modules are intentionally absent from the public
+                // checkout. Keep their guarded dynamic imports for runtime
+                // instead of asking Rollup to resolve src/pro while building
+                // the OSS edition. Matches ../pro/... and ../../pro/....
+                /^(?:\.\.\/)+pro\//,
                 'better-sqlite3',
                 'assemblyai',
                 'pdf-parse',
                 '@sentry/electron',
                 '@sentry/electron/main',
+                'posthog-node',
                 '@recallai/desktop-sdk',
                 'onnxruntime-node',
                 'onnxruntime-web',

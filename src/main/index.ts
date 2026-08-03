@@ -64,7 +64,7 @@ import { ClaudeService } from './claudeService'
 import { registerSystemAudioHandlers } from './systemAudioNative'
 import { databaseService, type Session, type Mode } from './services/database'
 import { sessionManager } from './services/sessionManager'
-import { ensureActiveMode, createDefaultMode, migrateGeneralAssistantPromptV21 } from './services/builtinModes'
+import * as builtinModes from './services/builtinModes'
 import { generateSessionSummary } from './services/summaryService'
 import { initializeProFeatures } from './proLoader'
 import { createTray, destroyTray, setTrayOnboarding, setTrayVisibility } from './trayManager'
@@ -79,6 +79,12 @@ import { isProMode } from './store'
 
 const log = createLogger('Raven')
 const ipcLog = createLogger('IPC')
+const { ensureActiveMode, createDefaultMode } = builtinModes
+
+function runOptionalGeneralAssistantMigration(): void {
+  const migration = Reflect.get(builtinModes, 'migrateGeneralAssistantPromptV21')
+  if (typeof migration === 'function') migration()
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function safeHandle(channel: string, handler: (...args: any[]) => any): void {
@@ -142,6 +148,10 @@ ipcMain.on('sentry:capture-renderer-error', (_event, payload: {
 
 // Buffer any deep link URL that arrives before the async handler is registered
 let earlyOpenUrl: string | null = null
+// Keep the premium-only module path non-literal at the import expression.
+// Rollup otherwise tries to resolve the absent src/pro tree while bundling the
+// public OSS edition, even though the runtime import is guarded by try/catch.
+const proDeepLinkModulePath = '../pro/main/deepLink'
 app.on('open-url', (event, url) => {
   event.preventDefault()
   earlyOpenUrl = url
@@ -151,7 +161,7 @@ app.on('open-url', (event, url) => {
 async function initDeepLinksEarly(): Promise<void> {
   try {
     const { registerProtocol, registerOpenUrlHandler, handleDeepLink } = await import(
-      /* @vite-ignore */ '../pro/main/deepLink'
+      /* @vite-ignore */ proDeepLinkModulePath
     )
     registerProtocol()
     registerOpenUrlHandler()
@@ -170,7 +180,7 @@ void initDeepLinksEarly()
 async function initDeepLinksReady(): Promise<void> {
   try {
     const { setupDeepLinkHandlers } = await import(
-      /* @vite-ignore */ '../pro/main/deepLink'
+      /* @vite-ignore */ proDeepLinkModulePath
     )
     setupDeepLinkHandlers()
   } catch {
@@ -229,20 +239,15 @@ function registerGlobalHotkeys(
     }
   })
 
-  // Toggle Recording: Cmd/Ctrl + Shift + Space.
+  // Toggle Mode Shadow: Cmd/Ctrl + Shift + Space.
   // NOTE: this is a SYSTEM-WIDE shortcut. It was previously Cmd/Ctrl+R,
   // which hijacked the browser's refresh in every app while Raven ran.
   // Shift+Space is effectively never bound globally by other apps.
-  // Only the overlay subscribes to 'hotkey:toggle-recording'
-  // (OverlayWindow / OverlayToolbar). The dashboard uses its own
-  // dashboard-scoped keyboard shortcut which it relays to main via
-  // `sendHotkeyToggleRecording` → 'hotkey:toggle-recording-from-dashboard'
-  // handled in ipc.ts. The previous extra `dashboardWindow.send(...)` here
-  // was misleading - it had no subscriber and implied the dashboard
-  // received global-hotkey toggles when it didn't.
-  const recordingRegistered = globalShortcut.register(`${modifier}+Shift+Space`, () => {
+  // This shortcut never creates a local recording artifact; Enregistrer has
+  // its own explicit consent button.
+  const shadowRegistered = globalShortcut.register(`${modifier}+Shift+Space`, () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.webContents.send('hotkey:toggle-recording')
+      overlayWindow.webContents.send('hotkey:toggle-shadow')
     }
   })
 
@@ -293,7 +298,7 @@ function registerGlobalHotkeys(
   log.info('Hotkeys registered:', {
     visibility: visibilityRegistered,
     aiSuggestion: aiRegistered,
-    recording: recordingRegistered,
+    shadow: shadowRegistered,
     clear: clearRegistered,
     scrollUp: scrollUpRegistered,
     scrollDown: scrollDownRegistered
@@ -309,10 +314,10 @@ function registerGlobalHotkeys(
   // Cmd+R, nothing happens, they assume the app is broken. Surface a
   // one-time notification that tells them what to check.
   const failedPrimary =
-    !recordingRegistered || !visibilityRegistered || !aiRegistered
+    !shadowRegistered || !visibilityRegistered || !aiRegistered
   if (failedPrimary) {
     const failed: string[] = []
-    if (!recordingRegistered) failed.push(`${modifier}+R (toggle recording)`)
+    if (!shadowRegistered) failed.push(`${modifier}+Shift+Space (Mode Shadow)`)
     if (!visibilityRegistered) failed.push(`${modifier}+\\ (toggle visibility)`)
     if (!aiRegistered) failed.push(`${modifier}+Return (ask Raven)`)
     const payload = {
@@ -421,6 +426,9 @@ function boot(): void {
   sessionManager.recoverSession()
 
   audioManager.setWindows(dashboard, overlay)
+  void audioManager.initialize().catch((error) => {
+    log.warn('Recording recovery initialization failed:', error)
+  })
 
   const isPro = isProMode()
   const onboardingDone = isPro
@@ -533,7 +541,7 @@ app.whenReady().then(() => {
   // One-time content migration: upgrade pre-v2.1 General Assistant mode
   // to the new prompt + notesTemplate if the user hasn't edited it.
   // See src/main/services/builtinModes.ts for match logic.
-  migrateGeneralAssistantPromptV21()
+  runOptionalGeneralAssistantMigration()
 
   registerIpcHandlers()
   registerSystemAudioHandlers()

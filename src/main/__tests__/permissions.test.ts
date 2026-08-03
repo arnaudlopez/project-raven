@@ -5,16 +5,21 @@ const {
   mockGetMediaAccessStatus,
   mockIsTrustedAccessibilityClient,
   mockAskForMediaAccess,
+  mockDesktopGetSources,
   mockOpenExternal,
 } = vi.hoisted(() => ({
   mockIpcHandlers: {} as Record<string, (...args: unknown[]) => unknown>,
   mockGetMediaAccessStatus: vi.fn(),
   mockIsTrustedAccessibilityClient: vi.fn(),
   mockAskForMediaAccess: vi.fn(),
+  mockDesktopGetSources: vi.fn(),
   mockOpenExternal: vi.fn(),
 }))
 
 vi.mock('electron', () => ({
+  desktopCapturer: {
+    getSources: mockDesktopGetSources,
+  },
   systemPreferences: {
     getMediaAccessStatus: mockGetMediaAccessStatus,
     isTrustedAccessibilityClient: mockIsTrustedAccessibilityClient,
@@ -43,6 +48,7 @@ import {
   getPermissionStatus,
   requestAccessibilityAccess,
   requestMicrophoneAccess,
+  requestScreenRecordingAccess,
   checkPermissionsForRecording,
   openScreenRecordingPreferences,
   openMicrophonePreferences,
@@ -57,6 +63,7 @@ describe('permissions', () => {
     vi.clearAllMocks()
     Object.keys(mockIpcHandlers).forEach((k) => delete mockIpcHandlers[k])
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    mockDesktopGetSources.mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -133,6 +140,80 @@ describe('permissions', () => {
       const result = await requestMicrophoneAccess()
 
       expect(result).toBe(false)
+    })
+  })
+
+  describe('requestScreenRecordingAccess', () => {
+    it('does not probe or open Settings when screen access is already granted', async () => {
+      mockGetMediaAccessStatus.mockReturnValue('granted')
+
+      const result = await requestScreenRecordingAccess()
+
+      expect(result).toEqual({
+        granted: true,
+        status: 'granted',
+        promptAttempted: false,
+        requiresRelaunch: false,
+        preferencesOpened: false,
+      })
+      expect(mockDesktopGetSources).not.toHaveBeenCalled()
+      expect(mockOpenExternal).not.toHaveBeenCalled()
+    })
+
+    it('touches ScreenCaptureKit with a disposable 1x1 source probe', async () => {
+      mockGetMediaAccessStatus
+        .mockReturnValueOnce('not-determined')
+        .mockReturnValueOnce('granted')
+
+      const result = await requestScreenRecordingAccess()
+
+      expect(mockDesktopGetSources).toHaveBeenCalledWith({
+        types: ['screen'],
+        thumbnailSize: { width: 1, height: 1 },
+        fetchWindowIcons: false,
+      })
+      expect(result.granted).toBe(true)
+      expect(result.promptAttempted).toBe(true)
+      expect(result.requiresRelaunch).toBe(false)
+      expect(mockOpenExternal).not.toHaveBeenCalled()
+    })
+
+    it('opens the precise Settings pane and requests a relaunch when access remains denied', async () => {
+      mockGetMediaAccessStatus.mockReturnValue('denied')
+
+      const result = await requestScreenRecordingAccess()
+
+      expect(result).toMatchObject({
+        granted: false,
+        status: 'denied',
+        promptAttempted: true,
+        requiresRelaunch: true,
+        preferencesOpened: true,
+      })
+      expect(mockOpenExternal).toHaveBeenCalledWith(
+        expect.stringContaining('Privacy_ScreenCapture'),
+      )
+    })
+
+    it('still opens Settings when the probe rejects without leaking source data', async () => {
+      mockGetMediaAccessStatus.mockReturnValue('denied')
+      mockDesktopGetSources.mockRejectedValue(new Error('permission declined'))
+
+      const result = await requestScreenRecordingAccess()
+
+      expect(result.granted).toBe(false)
+      expect(result.preferencesOpened).toBe(true)
+      expect(mockOpenExternal).toHaveBeenCalled()
+    })
+
+    it('is a no-op success on non-macOS platforms', async () => {
+      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+
+      const result = await requestScreenRecordingAccess()
+
+      expect(result.granted).toBe(true)
+      expect(result.promptAttempted).toBe(false)
+      expect(mockDesktopGetSources).not.toHaveBeenCalled()
     })
   })
 
@@ -222,6 +303,7 @@ describe('permissions', () => {
 
       expect(mockIpcHandlers['permissions:get-status']).toBeDefined()
       expect(mockIpcHandlers['permissions:request-microphone']).toBeDefined()
+      expect(mockIpcHandlers['permissions:request-screen-recording']).toBeDefined()
       expect(mockIpcHandlers['permissions:open-screen-recording']).toBeDefined()
       expect(mockIpcHandlers['permissions:open-microphone']).toBeDefined()
       expect(mockIpcHandlers['permissions:request-accessibility']).toBeDefined()
@@ -249,6 +331,18 @@ describe('permissions', () => {
       const result = await mockIpcHandlers['permissions:request-microphone']()
 
       expect(result).toBe(true)
+    })
+
+    it('permissions:request-screen-recording triggers the ScreenCaptureKit probe', async () => {
+      mockGetMediaAccessStatus
+        .mockReturnValueOnce('not-determined')
+        .mockReturnValueOnce('granted')
+
+      registerPermissionHandlers()
+      const result = await mockIpcHandlers['permissions:request-screen-recording']()
+
+      expect(result).toMatchObject({ granted: true, promptAttempted: true })
+      expect(mockDesktopGetSources).toHaveBeenCalledOnce()
     })
 
     it('permissions:open-screen-recording opens preferences', async () => {

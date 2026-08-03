@@ -69,8 +69,47 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Lint
+        run: npm run lint
+
       - name: Run tests
         run: npx vitest run
+
+  build-macos:
+    name: macOS Package Smoke
+    needs: test-electron
+    runs-on: macos-14
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install native prerequisites
+        run: brew install gstreamer
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build macOS package
+        run: npm run build:macos
+
+      - name: Smoke packaged AEC runtime
+        run: npm run smoke:aec:packaged
+
+      - name: Smoke launch packaged application
+        run: npm run smoke:macos
+
+      - name: Upload unsigned smoke artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raven-macos-unsigned-smoke
+          path: release/**/*.dmg
+          if-no-files-found: error
 
   check-backend:
     name: Check Backend Exists

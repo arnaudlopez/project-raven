@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { ModeEditorModal } from './ModeEditorModal'
 import { Eye, EyeOff, Settings, HelpCircle, Layers, Search, FileText, LogOut, Power, RefreshCw, AlertTriangle, Cloud, WifiOff } from 'lucide-react'
 import ravenFullLogo from '../../../../../logo/raven_full.svg'
-import ravenLogo from '../../../../../logo/raven.svg'
 import { useAppMode } from '../../hooks/useAppMode'
 
 interface SearchResult {
@@ -15,8 +14,15 @@ interface SearchResult {
 interface HeaderProps {
   stealth: boolean
   onToggleStealth: () => void
-  onStartRaven: () => void
-  isRecording: boolean
+  audioState: {
+    recordingEnabled: boolean
+    shadowEnabled: boolean
+    recordingStatus: string
+    shadowStatus: string
+    shadowConnection: string
+  } | null
+  onToggleRecording: () => void
+  onToggleShadow: () => void
   onOpenSettings: () => void
   onReplayTour?: () => void
   initialUserProfile?: { name: string; email: string; avatarUrl: string | null } | null
@@ -48,7 +54,7 @@ function getInitials(name: string): string {
   return parts[0][0].toUpperCase()
 }
 
-export function Header({ stealth, onToggleStealth, onStartRaven, isRecording, onOpenSettings, onReplayTour, initialUserProfile, searchQuery, onSearchChange, onSearchSubmit, onSessionSelect }: HeaderProps) {
+export function Header({ stealth, onToggleStealth, audioState, onToggleRecording, onToggleShadow, onOpenSettings, onReplayTour, initialUserProfile, searchQuery, onSearchChange, onSearchSubmit, onSessionSelect }: HeaderProps) {
   const { isPro } = useAppMode()
   const [modeEditorOpen, setModeEditorOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -355,21 +361,37 @@ export function Header({ stealth, onToggleStealth, onStartRaven, isRecording, on
             </div>
           )}
 
-          {/* Start/Stop button */}
-          {isRecording ? (
-            <div className="flex items-center gap-2 px-5 py-2 rounded-full text-sm font-medium bg-green-50 text-green-700">
-              <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span>Session in Progress</span>
-            </div>
-          ) : (
+          <div className="flex items-center gap-2">
             <button
-              onClick={onStartRaven}
-              className="flex items-center gap-2 px-5 py-2 rounded-full text-sm font-medium bg-gradient-to-b from-blue-500 to-blue-700 hover:from-blue-400 hover:to-blue-600 text-white shadow-sm transition-all"
+              type="button"
+              onClick={onToggleRecording}
+              disabled={audioState?.recordingStatus === 'starting' || audioState?.recordingStatus === 'stopping'}
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all disabled:opacity-60 ${
+                audioState?.recordingEnabled
+                  ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+              aria-pressed={audioState?.recordingEnabled ?? false}
             >
-              <img src={ravenLogo} alt="" className="w-4 h-4 brightness-0 invert" draggable={false} />
-              <span>Start Raven</span>
+              <span className={`h-2 w-2 rounded-full ${audioState?.recordingEnabled ? 'animate-pulse bg-red-500' : 'bg-gray-400'}`} />
+              <span>{audioState?.recordingEnabled ? 'Arrêter' : 'Enregistrer'}</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={onToggleShadow}
+              disabled={audioState?.shadowStatus === 'starting' || audioState?.shadowStatus === 'stopping'}
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all disabled:opacity-60 ${
+                audioState?.shadowEnabled
+                  ? 'bg-gradient-to-b from-blue-500 to-blue-700 text-white shadow-sm'
+                  : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+              }`}
+              aria-pressed={audioState?.shadowEnabled ?? false}
+              title={audioState?.shadowEnabled ? `Mode Shadow : ${audioState.shadowConnection}` : 'Activer le copilote GPT Realtime'}
+            >
+              <Layers size={15} />
+              <span>{audioState?.shadowEnabled ? 'Shadow actif' : 'Mode Shadow'}</span>
+            </button>
+          </div>
 
           {/* User avatar + dropdown */}
           <div className="relative flex items-center" ref={userMenuRef}>

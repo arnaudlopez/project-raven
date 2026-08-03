@@ -65,6 +65,13 @@ export interface LocalSettings {
   [key: string]: unknown;
 }
 
+export interface ApiKeyStatus {
+  openai: boolean;
+  deepgram: boolean;
+  anthropic: boolean;
+  secureStorageAvailable: boolean;
+}
+
 const STORE_DEFAULTS: LocalSettings = {
   mode: 'free',
   deepgramApiKey: '',
@@ -140,8 +147,10 @@ export function getStore(): Store<LocalSettings> {
 export function getAllSettings(): LocalSettings {
   return {
     mode: store.get('mode'),
-    deepgramApiKey: store.get('deepgramApiKey'),
-    anthropicApiKey: store.get('anthropicApiKey'),
+    // Secrets are intentionally redacted at this boundary. The renderer only
+    // receives configuration status through getApiKeyStatus().
+    deepgramApiKey: '',
+    anthropicApiKey: '',
     apiKeysConfigured: store.get('apiKeysConfigured'),
     onboardingComplete: store.get('onboardingComplete'),
     dashboardBounds: store.get('dashboardBounds'),
@@ -154,7 +163,7 @@ export function getAllSettings(): LocalSettings {
     vocabulary: store.get('vocabulary'),
     aiProvider: store.get('aiProvider'),
     aiModel: store.get('aiModel'),
-    openaiApiKey: store.get('openaiApiKey'),
+    openaiApiKey: '',
     activeModeId: store.get('activeModeId'),
     displayName: store.get('displayName'),
     profilePicturePath: store.get('profilePicturePath'),
@@ -187,7 +196,10 @@ export function saveSetting<K extends keyof LocalSettings>(
 
 export function saveSettings(settings: Partial<LocalSettings>): void {
   Object.entries(settings).forEach(([key, value]) => {
-    store.set(key as keyof LocalSettings, value);
+    saveSetting(
+      key as keyof LocalSettings,
+      value as LocalSettings[keyof LocalSettings],
+    );
   });
 }
 
@@ -198,21 +210,26 @@ const API_KEY_FIELDS = ['deepgramApiKey', 'anthropicApiKey', 'openaiApiKey'] as 
 function encryptValue(value: string): string {
   if (!value) return '';
   try {
-    if (safeStorage.isEncryptionAvailable()) {
-      return safeStorage.encryptString(value).toString('base64');
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error('Secure storage is unavailable');
     }
-  } catch { /* fall through */ }
-  return value;
+    return safeStorage.encryptString(value).toString('base64');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Impossible d’enregistrer la clé API dans le trousseau macOS : ${reason}`);
+  }
 }
 
 function decryptValue(stored: string): string {
   if (!stored) return '';
   try {
-    if (safeStorage.isEncryptionAvailable()) {
-      return safeStorage.decryptString(Buffer.from(stored, 'base64'));
-    }
-  } catch { /* fall through - may be an unencrypted legacy value */ }
-  return stored;
+    if (!safeStorage.isEncryptionAvailable()) return '';
+    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+  } catch {
+    // Never treat an undecryptable value as plaintext. This also prevents a
+    // legacy clear-text key from crossing the main/renderer boundary.
+    return '';
+  }
 }
 
 export function getApiKey(key: typeof API_KEY_FIELDS[number]): string {
@@ -228,16 +245,34 @@ export function saveApiKeys(deepgramKey: string, anthropicKey: string, openaiKey
   if (openaiKey !== undefined) {
     store.set('openaiApiKey', encryptValue(openaiKey));
   }
-  store.set('apiKeysConfigured', true);
+  store.set('apiKeysConfigured', Boolean(openaiKey || deepgramKey || anthropicKey));
 }
 
 export function hasApiKeys(): boolean {
-  const hasDeepgram = !!getApiKey('deepgramApiKey');
-  const provider = store.get('aiProvider') || 'anthropic';
-  const hasAiKey = provider === 'openai'
-    ? !!getApiKey('openaiApiKey')
-    : !!getApiKey('anthropicApiKey');
-  return hasDeepgram && hasAiKey;
+  return Boolean(getApiKey('openaiApiKey'));
+}
+
+export function getApiKeyStatus(): ApiKeyStatus {
+  let secureStorageAvailable = false;
+  try {
+    secureStorageAvailable = safeStorage.isEncryptionAvailable();
+  } catch {
+    secureStorageAvailable = false;
+  }
+
+  return {
+    openai: Boolean(getApiKey('openaiApiKey')),
+    deepgram: Boolean(getApiKey('deepgramApiKey')),
+    anthropic: Boolean(getApiKey('anthropicApiKey')),
+    secureStorageAvailable,
+  };
+}
+
+export function saveOpenAIApiKey(openaiKey: string): void {
+  store.set('openaiApiKey', encryptValue(openaiKey.trim()));
+  store.set('apiKeysConfigured', Boolean(openaiKey.trim()));
+  store.set('aiProvider', 'openai');
+  store.set('aiModel', 'gpt-realtime-2.1');
 }
 
 export function clearApiKeys(): void {

@@ -1,4 +1,4 @@
-import { systemPreferences, ipcMain, shell } from 'electron'
+import { desktopCapturer, systemPreferences, ipcMain, shell } from 'electron'
 import { createLogger } from './logger'
 
 const log = createLogger('Permissions')
@@ -7,6 +7,14 @@ export interface PermissionStatus {
   microphone: 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
   screen: 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
   accessibility: 'granted' | 'denied'
+}
+
+export interface ScreenRecordingRequestResult {
+  granted: boolean
+  status: PermissionStatus['screen']
+  promptAttempted: boolean
+  requiresRelaunch: boolean
+  preferencesOpened: boolean
 }
 
 export function getPermissionStatus(): PermissionStatus {
@@ -96,6 +104,72 @@ export async function requestMicrophoneAccess(): Promise<boolean> {
   return true
 }
 
+/**
+ * Trigger the real macOS ScreenCaptureKit consent flow.
+ *
+ * Opening System Settings alone does not register an application in TCC, so
+ * Raven never appeared in the Screen & System Audio Recording list. Asking
+ * Electron for a single 1x1 screen thumbnail crosses the capture boundary and
+ * lets macOS attribute the prompt to Raven. The returned source is discarded:
+ * no frame is persisted, rendered, logged, or sent anywhere.
+ */
+export async function requestScreenRecordingAccess(): Promise<ScreenRecordingRequestResult> {
+  if (process.platform !== 'darwin') {
+    return {
+      granted: true,
+      status: 'granted',
+      promptAttempted: false,
+      requiresRelaunch: false,
+      preferencesOpened: false,
+    }
+  }
+
+  const before = systemPreferences.getMediaAccessStatus('screen')
+  if (before === 'granted') {
+    return {
+      granted: true,
+      status: 'granted',
+      promptAttempted: false,
+      requiresRelaunch: false,
+      preferencesOpened: false,
+    }
+  }
+
+  log.info(`Requesting ScreenCaptureKit permission (current status: ${before})...`)
+  try {
+    await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1, height: 1 },
+      fetchWindowIcons: false,
+    })
+  } catch (error) {
+    // A declined or previously denied request may reject. Status below remains
+    // the source of truth; never log capture-source data.
+    const reason = error instanceof Error ? error.message : String(error)
+    log.warn(`ScreenCaptureKit permission probe did not complete: ${reason}`)
+  }
+
+  const status = systemPreferences.getMediaAccessStatus('screen')
+  const granted = status === 'granted'
+  if (granted) {
+    log.info('Screen recording permission granted')
+    void trackPerm('permission_granted', 'screen')
+  } else {
+    log.info(`Screen recording permission still ${status}; opening System Settings`)
+    openScreenRecordingPreferences()
+  }
+
+  return {
+    granted,
+    status,
+    promptAttempted: true,
+    // Apple requires a restart after the first grant. The status may remain
+    // stale in the current process even when the user just enabled Raven.
+    requiresRelaunch: !granted,
+    preferencesOpened: !granted,
+  }
+}
+
 export function checkPermissionsForRecording(): { ok: boolean; missing: string[] } {
   const status = getPermissionStatus()
   const missing: string[] = []
@@ -155,6 +229,10 @@ export function registerPermissionHandlers(): void {
 
   ipcMain.handle('permissions:request-microphone', async () => {
     return requestMicrophoneAccess()
+  })
+
+  ipcMain.handle('permissions:request-screen-recording', async () => {
+    return requestScreenRecordingAccess()
   })
 
   ipcMain.handle('permissions:open-screen-recording', () => {
