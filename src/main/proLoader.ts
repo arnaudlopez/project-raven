@@ -11,7 +11,14 @@ import { isProMode } from './store'
 import { createLogger } from './logger'
 import { sessionManager } from './services/sessionManager'
 import { databaseService } from './services/database'
-import { createDefaultMode, ensureActiveMode, migrateGeneralAssistantPromptV21 } from './services/builtinModes'
+import * as builtinModes from './services/builtinModes'
+
+const { createDefaultMode, ensureActiveMode } = builtinModes
+
+function runOptionalGeneralAssistantMigration(): void {
+  const migration = Reflect.get(builtinModes, 'migrateGeneralAssistantPromptV21')
+  if (typeof migration === 'function') migration()
+}
 
 const log = createLogger('ProLoader')
 
@@ -57,7 +64,7 @@ export async function initializeProFeatures(): Promise<void> {
     // the switch (as we did prior to this fix) silently migrated the
     // wrong database. The migration is idempotent so running it again
     // later (e.g. on auth:login from authIpc.ts) is harmless.
-    migrateGeneralAssistantPromptV21()
+    runOptionalGeneralAssistantMigration()
 
     const { queueSessionForSync, processSyncQueue, pullAndMergeRemoteSessions, startPeriodicSync } = await import(
       /* @vite-ignore */ '../pro/main/syncService'

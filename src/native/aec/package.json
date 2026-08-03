@@ -11,12 +11,13 @@
     "clean": "cmake-js clean"
   },
   "dependencies": {
-    "cmake-js": "^7.3.0",
+    "cmake-js": "^8.0.0",
     "node-addon-api": "^8.3.1"
   },
   "overrides": {
-    "axios": "^1.15.2",
-    "tar": "^7.5.13",
+    "axios": "^1.19.0",
+    "form-data": "^4.0.6",
+    "tar": "^7.5.22",
     "follow-redirects": "^1.15.12",
     "protobufjs": "^7.5.8"
   }

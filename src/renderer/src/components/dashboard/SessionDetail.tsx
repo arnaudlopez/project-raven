@@ -3,6 +3,7 @@ import Markdown from 'react-markdown'
 import ravenLogo from '../../../../../logo/raven.svg'
 import { useAppMode } from '../../hooks/useAppMode'
 import { createLogger } from '../../lib/logger'
+import type { ShadowHistory } from '../../types/global'
 
 const log = createLogger('SessionDetail')
 
@@ -42,7 +43,7 @@ interface SessionDetailProps {
   onUpgrade?: () => void
 }
 
-type Tab = 'summary' | 'transcript' | 'usage' | 'insights'
+type Tab = 'summary' | 'coaching' | 'transcript' | 'usage' | 'insights'
 
 const MAX_TITLE_LENGTH = 200
 
@@ -58,16 +59,20 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
   const [displayName, setDisplayName] = useState('')
   const [tabDimensions, setTabDimensions] = useState({
     summary: { left: 0, width: 0 },
+    coaching: { left: 0, width: 0 },
     transcript: { left: 0, width: 0 },
     usage: { left: 0, width: 0 },
     insights: { left: 0, width: 0 },
   })
   const [messages, setMessages] = useState<SessionMessage[]>([])
   const [loadingMessages, setLoadingMessages] = useState(false)
+  const [shadowHistory, setShadowHistory] = useState<ShadowHistory | null>(null)
+  const [loadingShadowHistory, setLoadingShadowHistory] = useState(false)
   const titleRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const tabContainerRef = useRef<HTMLDivElement>(null)
   const summaryTabRef = useRef<HTMLButtonElement>(null)
+  const coachingTabRef = useRef<HTMLButtonElement>(null)
   const transcriptTabRef = useRef<HTMLButtonElement>(null)
   const usageTabRef = useRef<HTMLButtonElement>(null)
   const insightsTabRef = useRef<HTMLButtonElement>(null)
@@ -109,6 +114,7 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
     setLoadingMessages(false)
     setActiveTab('summary')
     setCurrentInsightsJson(session.insightsJson ?? null)
+    setShadowHistory(null)
     // session.insightsJson intentionally omitted: this effect resets UI
     // state on SESSION switch only. Re-running every time insightsJson
     // changes would clobber in-flight user edits of the insights panel.
@@ -118,6 +124,13 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
   useEffect(() => {
     if (activeTab === 'usage' && messages.length === 0) {
       loadMessages()
+    }
+    if (activeTab === 'coaching' && shadowHistory === null) {
+      setLoadingShadowHistory(true)
+      window.raven.shadowGetHistory(session.id)
+        .then(setShadowHistory)
+        .catch((error) => log.error('Failed to load Shadow history:', error))
+        .finally(() => setLoadingShadowHistory(false))
     }
     // loadMessages + messages.length intentionally omitted: we want to
     // fetch on tab switch to 'usage' once; re-running on messages changes
@@ -130,6 +143,7 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
       if (
         tabContainerRef.current &&
         summaryTabRef.current &&
+        coachingTabRef.current &&
         transcriptTabRef.current &&
         usageTabRef.current
       ) {
@@ -137,6 +151,10 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
           summary: {
             left: summaryTabRef.current.offsetLeft,
             width: summaryTabRef.current.offsetWidth,
+          },
+          coaching: {
+            left: coachingTabRef.current.offsetLeft,
+            width: coachingTabRef.current.offsetWidth,
           },
           transcript: {
             left: transcriptTabRef.current.offsetLeft,
@@ -244,6 +262,7 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
   const getCopyText = () => {
     if (activeTab === 'summary') return session.summary || ''
     if (activeTab === 'transcript') return transcriptText
+    if (activeTab === 'coaching') return shadowHistory?.events.map((event) => `${new Date(event.generatedAt).toLocaleTimeString()} [${event.cardType}/${event.eventType}] ${event.text}`).join('\n') || ''
     if (activeTab === 'usage') {
       return messages
         .map((message) => `${message.role === 'user' ? userName : 'Raven'}: ${message.content}`)
@@ -415,6 +434,13 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
               Summary
             </button>
             <button
+              ref={coachingTabRef}
+              onClick={() => setActiveTab('coaching')}
+              className={`relative z-10 px-5 py-1.5 text-sm font-medium rounded-full transition-colors duration-200 ${activeTab === 'coaching' ? 'text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}
+            >
+              Coaching
+            </button>
+            <button
               ref={transcriptTabRef}
               onClick={() => setActiveTab('transcript')}
               className={`relative z-10 px-5 py-1.5 text-sm font-medium rounded-full transition-colors duration-200 ${
@@ -455,7 +481,7 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
         <div className="flex-1 h-0 relative">
           <div ref={scrollContainerRef} className="h-full overflow-y-auto scrollbar-thin">
             <div className="max-w-[900px] mx-auto w-full px-6 pb-16">
-              {(hasTranscript || (activeTab === 'usage' && messages.length > 0) || (activeTab === 'insights' && currentInsightsJson)) &&
+              {(hasTranscript || (activeTab === 'coaching' && shadowHistory?.events.length) || (activeTab === 'usage' && messages.length > 0) || (activeTab === 'insights' && currentInsightsJson)) &&
                 !(activeTab === 'summary' && !session.summary && hasTranscript) && (
                 <div className="flex justify-end mb-4">
                   <button
@@ -473,6 +499,9 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
               {activeTab === 'summary' && (
                 <SummaryTab summary={session.summary} hasTranscript={hasTranscript} sessionId={session.id} />
               )}
+              {activeTab === 'coaching' && (
+                <CoachingTab history={shadowHistory} loading={loadingShadowHistory} />
+              )}
               {activeTab === 'transcript' && (
                 <TranscriptTab transcript={session.transcript} displayName={displayName} />
               )}
@@ -488,6 +517,60 @@ export function SessionDetail({ session, onBack, onUpdateTitle, showUpgradeBanne
           <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-white to-transparent pointer-events-none" />
         </div>
       </div>
+    </div>
+  )
+}
+
+function CoachingTab({ history, loading }: { history: ShadowHistory | null; loading: boolean }) {
+  const [typeFilter, setTypeFilter] = useState('ALL')
+  const [eventFilter, setEventFilter] = useState('ALL')
+  const [deleted, setDeleted] = useState(false)
+  if (loading) return <p className="text-sm text-gray-400">Chargement de l’historique Shadow…</p>
+  if (!history || deleted) return <div className="rounded-2xl border border-dashed border-gray-200 p-8 text-center"><p className="font-medium text-gray-700">Aucune session Shadow</p><p className="mt-1 text-sm text-gray-400">Cette réunion peut exister sans coaching et sans enregistrement.</p></div>
+  const sessionId = history.runs[0].meetingSessionId
+  const revision = history.revisions.find((item) => item.status === 'ACTIVE') ?? history.revisions[history.revisions.length - 1]
+  const visibleEvents = history.events.filter((event) => (typeFilter === 'ALL' || event.cardType === typeFilter) && (eventFilter === 'ALL' || event.eventType === eventFilter))
+  const cardTypes = [...new Set(history.events.map((event) => event.cardType))]
+  const eventTypes = [...new Set(history.events.map((event) => event.eventType))]
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-blue-500">Brief de session</p><h3 className="mt-1 font-semibold text-gray-900">{revision?.profileSnapshot.name || 'Copilote'}</h3></div>
+          <div className="flex items-center gap-2"><button type="button" onClick={() => { void window.raven.shadowExportHistory(sessionId) }} className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-blue-700 ring-1 ring-blue-100">Exporter</button><button type="button" onClick={() => { if (window.confirm('Supprimer définitivement tout l’historique Shadow de cette session ?')) void window.raven.shadowDeleteHistory(sessionId, true).then((success) => { if (success) setDeleted(true) }) }} className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-red-600 ring-1 ring-red-100">Supprimer</button><span className="rounded-full bg-white px-3 py-1 text-xs text-gray-500 ring-1 ring-blue-100">{history.runs.length} run{history.runs.length > 1 ? 's' : ''} · {history.revisions.length} version{history.revisions.length > 1 ? 's' : ''}</span></div>
+        </div>
+        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-700">{revision?.briefSnapshot.narrative}</p>
+        <details className="mt-4 rounded-xl bg-white/70 p-3 text-sm text-gray-600">
+          <summary className="cursor-pointer font-medium text-gray-800">Configuration du copilote</summary>
+          <p className="mt-3"><strong>Mission :</strong> {revision?.profileSnapshot.mission}</p>
+          <p className="mt-2"><strong>Style :</strong> {revision?.profileSnapshot.style}</p>
+          <div className="mt-3 flex flex-wrap gap-1.5">{revision?.profileSnapshot.cardPolicies.filter((policy) => policy.enabled).map((policy) => <span key={policy.id} className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-700">{policy.label} · max {policy.maxActive}</span>)}</div>
+        </details>
+      </section>
+      <section>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-semibold text-gray-900">Chronologie des recommandations</h3>
+          <div className="flex gap-2">
+            <select aria-label="Filtrer par type de carte" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-600"><option value="ALL">Tous les types</option>{cardTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select>
+            <select aria-label="Filtrer par état" value={eventFilter} onChange={(event) => setEventFilter(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-600"><option value="ALL">Tous les états</option>{eventTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select>
+          </div>
+        </div>
+        {history.events.length === 0 ? <p className="text-sm text-gray-400">Aucune carte n’a été générée pendant cette session.</p> : (
+          <ol className="space-y-3">
+            {visibleEvents.map((event) => (
+              <li key={event.id} className="grid grid-cols-[76px_1fr] gap-3 rounded-2xl border border-gray-200 p-4">
+                <time className="text-xs tabular-nums text-gray-400">{new Date(event.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
+                <div className="min-w-0">
+                  <div className="mb-1 flex flex-wrap items-center gap-2"><span className="rounded-full bg-gray-900 px-2 py-0.5 text-[10px] font-semibold text-white">{event.cardType}</span><span className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{event.eventType}</span><span className="text-[10px] text-gray-400">génération {event.generation} · brief v{event.configRevision}</span></div>
+                  <p className="whitespace-pre-wrap text-sm leading-6 text-gray-800">{event.text}</p>
+                  {event.rationale && <p className="mt-2 text-xs leading-5 text-gray-500">{event.rationale}</p>}
+                </div>
+              </li>
+            ))}
+            {visibleEvents.length === 0 && <li className="rounded-xl border border-dashed border-gray-200 p-5 text-center text-sm text-gray-400">Aucun événement ne correspond aux filtres.</li>}
+          </ol>
+        )}
+      </section>
     </div>
   )
 }

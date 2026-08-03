@@ -14,11 +14,12 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { createRequire } from 'module'
 import { createLogger } from './logger'
+import type { AudioFrame, AudioSource } from './audio/types'
+import { requestScreenRecordingAccess } from './permissions'
 
 const log = createLogger('SystemAudio')
 
-type AudioSource = 'mic' | 'system'
-type ProcessedAudioCallback = (buffer: Buffer, source: AudioSource) => void
+type ProcessedAudioCallback = (frame: AudioFrame) => void
 
 // Matches the return type of spawn(binary, [], { stdio: ['ignore', 'pipe', 'pipe'] })
 // in startMacCapture - stdin is `null` (ignored), stdout + stderr are piped readable
@@ -32,6 +33,7 @@ let captureProcess: CaptureProcess | null = null
 let windowsModule: WindowsAudioModule | null = null
 let parseBuffer = Buffer.alloc(0)
 let processedAudioCallback: ProcessedAudioCallback | null = null
+let audioSequence = 0
 
 /**
  * Set when stopCapture() is called so the child's 'exit' handler knows
@@ -473,6 +475,7 @@ function loadWindowsModule(): WindowsAudioModule | null {
 export function startCapture(): boolean {
   systemChunkCount = 0
   micChunkCount = 0
+  audioSequence = 0
   aecBypassed = false
   initAec()
   if (isMac) return startMacCapture()
@@ -492,7 +495,27 @@ export function stopCapture(): boolean {
 }
 
 
-function handleSystemChunk(audioData: Buffer): void {
+function monotonicNowMs(): number {
+  return Number(process.hrtime.bigint()) / 1_000_000
+}
+
+function createAudioFrame(
+  audioData: Buffer,
+  source: AudioSource,
+  capturedAtMonotonicMs: number,
+): AudioFrame {
+  return {
+    source,
+    capturedAtMonotonicMs,
+    sequence: audioSequence++,
+    format: 'pcm_s16le',
+    sampleRate: 16000,
+    channels: 1,
+    data: audioData,
+  }
+}
+
+function handleSystemChunk(audioData: Buffer, capturedAtMonotonicMs = monotonicNowMs()): void {
   systemChunkCount++
   if (systemChunkCount <= 5 || systemChunkCount % 100 === 0) {
     log.debug(`System chunk #${systemChunkCount}, bytes: ${audioData.length}`)
@@ -501,11 +524,11 @@ function handleSystemChunk(audioData: Buffer): void {
   pushSystemAudio(audioData)
 
   if (processedAudioCallback) {
-    processedAudioCallback(audioData, 'system')
+    processedAudioCallback(createAudioFrame(audioData, 'system', capturedAtMonotonicMs))
   }
 }
 
-function handleMicChunk(audioData: Buffer): void {
+function handleMicChunk(audioData: Buffer, capturedAtMonotonicMs = monotonicNowMs()): void {
   micChunkCount++
   if (micChunkCount <= 5 || micChunkCount % 100 === 0) {
     log.debug(`Mic chunk #${micChunkCount}, bytes: ${audioData.length}`)
@@ -514,7 +537,7 @@ function handleMicChunk(audioData: Buffer): void {
   const cleanMicData = processAndPullMicAudio(audioData)
 
   if (processedAudioCallback) {
-    processedAudioCallback(cleanMicData, 'mic')
+    processedAudioCallback(createAudioFrame(cleanMicData, 'mic', capturedAtMonotonicMs))
   }
 }
 
@@ -531,8 +554,8 @@ export function registerSystemAudioHandlers(): void {
     return false
   })
 
-  ipcMain.handle('system-audio:request-permission', () => {
-    if (isMac) return systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  ipcMain.handle('system-audio:request-permission', async () => {
+    if (isMac) return (await requestScreenRecordingAccess()).granted
     if (isWindows) return !!loadWindowsModule()?.requestPermission()
     return false
   })

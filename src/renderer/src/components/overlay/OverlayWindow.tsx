@@ -12,15 +12,17 @@ import rehypeHighlight from 'rehype-highlight'
 import 'katex/dist/katex.min.css'
 import 'highlight.js/styles/github-dark-dimmed.css'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Wand2, MessageSquareText, RotateCcw, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { ControllerPill } from './ControllerPill'
 import { TranscriptTab } from './TranscriptTab'
 import { OverlayNotification, type NotificationData } from './OverlayNotification'
+import { CoachBoard } from './CoachBoard'
 import { useAppMode } from '../../hooks/useAppMode'
 import { useOverlayResize } from './useOverlayResize'
 import { useOverlayDrag } from './useOverlayDrag'
 import { useMousePassthrough } from './useMousePassthrough'
 import { createLogger } from '../../lib/logger'
+import type { ShadowCoachBoard } from '../../types/global'
 
 const log = createLogger('OverlayWindow')
 
@@ -105,6 +107,7 @@ export function OverlayWindow() {
     cleanupResize,
     OVERLAY_DEFAULT_COMPACT_HEIGHT,
     OVERLAY_DEFAULT_EXPANDED_HEIGHT,
+    PANEL_EDGE_MARGIN,
   } = resize
 
   // Hit-test refs (shared between passthrough and resize rail rendering)
@@ -120,7 +123,7 @@ export function OverlayWindow() {
   })
 
   // State
-  const [isRecording, setIsRecording] = useState(false)
+  const [audioState, setAudioState] = useState<Awaited<ReturnType<typeof window.raven.meetingGetAudioState>> | null>(null)
   const [isStarting, setIsStarting] = useState(false)
   const [stealthEnabled, setStealthEnabled] = useState(true)
   const [smartMode, setSmartMode] = useState(false)
@@ -129,6 +132,7 @@ export function OverlayWindow() {
   const [isHoveringX, setIsHoveringX] = useState(false)
   const [inputValue, setInputValue] = useState('')
   const [responses, setResponses] = useState<ResponseCard[]>([])
+  const [coachBoard, setCoachBoard] = useState<ShadowCoachBoard>({ generation: -1, turnId: null, topic: '', cards: [] })
   const [isLoadingResponse, setIsLoadingResponse] = useState(false)
   const [activeResponseId, setActiveResponseId] = useState<string | null>(null)
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null)
@@ -151,8 +155,11 @@ export function OverlayWindow() {
   const copiedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const notificationTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
 
-  const hasResponse = responses.length > 0 || isLoadingResponse
-  const isPanelExpanded = hasResponse || isRecording
+  const hasResponse = responses.length > 0 || coachBoard.cards.length > 0 || isLoadingResponse
+  const isRecording = audioState?.recordingEnabled ?? false
+  const shadowEnabled = audioState?.shadowEnabled ?? false
+  const isMeetingActive = audioState?.captureActive ?? false
+  const isPanelExpanded = hasResponse || isMeetingActive
 
   const { handleLogoClick, handleLogoMouseDown, cleanupDrag } = useOverlayDrag({
     panelRight, panelBottom, panelWidth, panelHeight,
@@ -166,6 +173,19 @@ export function OverlayWindow() {
       hideXTimerRef.current = null
     }
   }
+
+  // Keep notification insertion stable so callbacks and IPC listeners can
+  // depend on it without being recreated on every render.
+  const pushNotification = useCallback((n: NotificationData) => {
+    setNotifications(prev => [...prev, n])
+    if (n.autoDismissMs) {
+      const timerId = setTimeout(() => {
+        setNotifications(prev => prev.filter(x => x.id !== n.id))
+        notificationTimersRef.current.delete(n.id)
+      }, n.autoDismissMs)
+      notificationTimersRef.current.set(n.id, timerId)
+    }
+  }, [])
 
   // Initialize
   useEffect(() => {
@@ -181,21 +201,50 @@ export function OverlayWindow() {
       if (typeof enabled === 'boolean') setIncognitoMode(enabled)
     }).catch(() => {})
 
-    window.raven.audioGetState().then((state) => {
-      setIsRecording(state.isRecording)
-    }).catch((err) => log.error('Failed to get audio state:', err))
+    window.raven.meetingGetAudioState()
+      .then(setAudioState)
+      .catch((err) => log.error('Failed to get meeting audio state:', err))
 
     const unsubStealth = window.raven.onStealthChanged((enabled: boolean) => {
       setStealthEnabled(enabled)
     })
 
-    const unsubRecording = window.raven.onRecordingStateChanged((state) => {
-      setIsRecording(state.isRecording)
-      if (!state.isRecording) {
+    const unsubAudio = window.raven.onMeetingAudioStateChanged((state) => {
+      setAudioState(state)
+      if (!state.captureActive) {
         setIsStarting(false)
       } else {
         setMeetingBanner(null)
       }
+    })
+
+    const unsubGhost = window.raven.onShadowGhostReplyDelta((delta) => {
+      setIsLoadingResponse(false)
+      setActiveTab('responses')
+      setResponses((previous) => {
+        const existing = previous.find((entry) => entry.id === delta.responseId)
+        if (existing) {
+          return previous.map((entry) =>
+            entry.id === delta.responseId ? { ...entry, content: delta.text } : entry,
+          )
+        }
+        return [
+          ...previous,
+          {
+            id: delta.responseId,
+            content: delta.text,
+            action: 'Mode Shadow',
+            badgeVariant: 'quick',
+            hasScreenshot: false,
+          },
+        ]
+      })
+    })
+
+    window.raven.meetingGetCoachBoard().then(setCoachBoard).catch(() => {})
+    const unsubCoach = window.raven.onShadowCoachBoard((board) => {
+      setCoachBoard(board)
+      if (board.cards.length > 0) setActiveTab('responses')
     })
 
     const unsubNotification = window.raven.on('overlay:notification', (data: unknown) => {
@@ -300,7 +349,7 @@ export function OverlayWindow() {
 
     const unsubMeetingDetected = window.raven.on('recall:meeting-detected', (data: unknown) => {
       const meeting = data as { platform: string | null; windowId: number; title: string | null }
-      if (meeting?.windowId != null && !isRecording) {
+      if (meeting?.windowId != null && !isMeetingActive) {
         setMeetingBanner({ platform: meeting.platform, windowId: meeting.windowId })
       }
     })
@@ -341,7 +390,9 @@ export function OverlayWindow() {
 
     return () => {
       unsubStealth()
-      unsubRecording()
+      unsubAudio()
+      unsubGhost()
+      unsubCoach()
       unsubNotification()
       unsubClaude()
       unsubAi()
@@ -430,63 +481,60 @@ export function OverlayWindow() {
   }, [])
 
   const handleToggleRecording = useCallback(async () => {
-    if (isRecording) {
-      await window.raven.audioStopRecording()
-    } else {
-      setIsStarting(true)
-      setResponses([])
-      setActiveResponseId(null)
-      activeResponseIdRef.current = null
-      await window.raven.claudeClearHistory?.()
-
-      try {
-        const result = await window.raven.audioStartRecording() as { success: boolean; code?: string; error?: string }
-        if (result && !result.success) {
-          if (result.code === 'SESSION_LIMIT') {
-            setLimitInfo({ type: 'session', used: 1, limit: 1, resetAt: '' })
-          } else {
-            // Any other failure (mic/screen permission denied, capture
-            // backend failed to start, Recall fallback couldn't attach
-            // to an audio device, etc.) used to silently leave the user
-            // staring at an overlay that briefly showed "starting" and
-            // then went back to idle with no explanation. Surface the
-            // main-process error string as an overlay notification so
-            // the user knows what went wrong + can remediate.
-            const errorMessage = result.error?.trim() || 'Unable to start recording. Please try again.'
-            pushNotification({
-              id: `start-fail-${Date.now()}`,
-              title: 'Recording failed to start',
-              body: errorMessage,
-              type: 'error',
-              autoDismissMs: 8000,
-            })
-          }
-          setIsStarting(false)
-          return
-        }
-        await new Promise(resolve => setTimeout(resolve, 3000))
-        setIsStarting(false)
-      } catch (err) {
-        log.error('Failed to start recording:', err)
+    setIsStarting(true)
+    try {
+      const result = await window.raven.meetingSetRecordingEnabled(!isRecording)
+      setAudioState(result.state)
+      if (!result.success) {
         pushNotification({
-          id: `start-fail-${Date.now()}`,
-          title: 'Recording failed to start',
-          body: err instanceof Error ? err.message : 'The recording IPC call failed unexpectedly.',
+          id: `recording-fail-${Date.now()}`,
+          title: 'Enregistrement indisponible',
+          body: result.error || 'La transition a échoué.',
           type: 'error',
           autoDismissMs: 8000,
         })
-        await window.raven.audioStopRecording()
-        setIsStarting(false)
       }
+    } finally {
+      setIsStarting(false)
     }
-  }, [isRecording])
+  }, [isRecording, pushNotification])
+
+  const handleToggleShadow = useCallback(async () => {
+    setIsStarting(true)
+    try {
+      if (!shadowEnabled) {
+        await window.raven.shadowRequestPreparation()
+        pushNotification({
+          id: `shadow-prepare-${Date.now()}`,
+          title: 'Prépare la session Shadow',
+          body: 'Valide le brief et les cartes dans la fenêtre Raven avant de démarrer.',
+          type: 'info',
+          autoDismissMs: 6000,
+        })
+        return
+      }
+      const result = await window.raven.shadowEnd()
+      setAudioState(result.state)
+      if (!result.success) {
+        pushNotification({
+          id: `shadow-fail-${Date.now()}`,
+          title: 'Mode Shadow indisponible',
+          body: result.error || 'La connexion GPT Realtime a échoué.',
+          type: 'error',
+          autoDismissMs: 8000,
+        })
+      }
+    } finally {
+      setIsStarting(false)
+    }
+  }, [shadowEnabled, pushNotification])
 
   useEffect(() => {
-    const unsub = window.raven.onHotkeyToggleRecording(() => {
-      handleToggleRecording()
+    const unsub = window.raven.onHotkeyToggleShadow(() => {
+      void handleToggleShadow()
     })
     return () => unsub()
-  }, [handleToggleRecording])
+  }, [handleToggleShadow])
 
   // Hotkey: clear conversation (Cmd/Ctrl+Shift+Backspace).
   // The hotkey was previously registered in main + broadcast as
@@ -555,22 +603,6 @@ export function OverlayWindow() {
       notificationTimersRef.current.delete(id)
     }
     setNotifications(prev => prev.filter(n => n.id !== id))
-  }, [])
-
-  // Helper so every notification callsite - IPC-broadcast and in-component
-  // direct pushes - gets the auto-dismiss timer registered uniformly. The
-  // previous code only registered the timer inside the IPC handler, so any
-  // direct setNotifications(prev => [...prev, n]) in this file produced a
-  // notification that never disappeared. Route everything through this.
-  const pushNotification = useCallback((n: NotificationData) => {
-    setNotifications(prev => [...prev, n])
-    if (n.autoDismissMs) {
-      const timerId = setTimeout(() => {
-        setNotifications(prev => prev.filter(x => x.id !== n.id))
-        notificationTimersRef.current.delete(n.id)
-      }, n.autoDismissMs)
-      notificationTimersRef.current.set(n.id, timerId)
-    }
   }, [])
 
   const handleToggleSmartMode = useCallback(async () => {
@@ -689,7 +721,7 @@ export function OverlayWindow() {
     }
   }, [])
 
-  const showBottomResizeRail = hasResponse || isRecording
+  const showBottomResizeRail = hasResponse || isMeetingActive
   const showX = isHoveringPanel || isHoveringX
 
   useEffect(() => {
@@ -713,14 +745,22 @@ export function OverlayWindow() {
   }, [activeTab])
 
   useEffect(() => {
-    if (isRecording && !hasResponse) {
+    if (coachBoard.cards.length > 0 && activeTab === 'responses' && responseAreaRef.current) {
+      requestAnimationFrame(() => {
+        responseAreaRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      })
+    }
+  }, [activeTab, coachBoard.generation, coachBoard.cards.length])
+
+  useEffect(() => {
+    if (isMeetingActive && !hasResponse) {
       setActiveTab('transcript')
     }
     // hasResponse intentionally omitted: we want to auto-switch to the
     // transcript tab only when recording STARTS (not every time a response
     // toggles on/off while recording is ongoing).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRecording])
+  }, [isMeetingActive])
 
   useEffect(() => {
     if (limitInfo) {
@@ -730,11 +770,15 @@ export function OverlayWindow() {
 
   useEffect(() => {
     if (isPanelExpanded && !panelHeight) {
-      setPanelHeight(OVERLAY_DEFAULT_EXPANDED_HEIGHT)
+      setPanelHeight(Math.min(
+        OVERLAY_DEFAULT_EXPANDED_HEIGHT,
+        window.innerHeight - PANEL_EDGE_MARGIN * 2,
+      ))
+      setPanelBottom(PANEL_EDGE_MARGIN)
     } else if (!isPanelExpanded) {
       setPanelHeight(undefined)
     }
-    // panelHeight, setPanelHeight, OVERLAY_DEFAULT_EXPANDED_HEIGHT:
+    // panelHeight, setters and constants:
     // panelHeight omitted because we want this to only run on expand/
     // collapse; setPanelHeight is stable; the constant is a module-level
     // literal and cannot change.
@@ -748,7 +792,7 @@ export function OverlayWindow() {
     >
     {/* Meeting detection banner */}
     <AnimatePresence>
-      {meetingBanner && !isRecording && (
+      {meetingBanner && !isMeetingActive && (
         <motion.div
           key="meeting-banner"
           initial={{ opacity: 0, y: -20 }}
@@ -832,10 +876,13 @@ export function OverlayWindow() {
       >
         <ControllerPill
           stealthEnabled={stealthEnabled}
-          isRecording={isRecording}
+          recordingEnabled={isRecording}
+          shadowEnabled={shadowEnabled}
+          shadowConnection={audioState?.shadowConnection ?? 'idle'}
           isStarting={isStarting}
           incognitoMode={incognitoMode}
           onToggleRecording={handleToggleRecording}
+          onToggleShadow={handleToggleShadow}
           onToggleStealth={handleToggleStealth}
           onToggleIncognito={handleToggleIncognito}
           {...(isPro ? { smartMode, onToggleSmartMode: handleToggleSmartMode } : {})}
@@ -978,7 +1025,7 @@ export function OverlayWindow() {
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
                 >
-                  Responses
+                  Coach
                 </button>
               )}
               <button
@@ -1005,7 +1052,13 @@ export function OverlayWindow() {
           {/* Response Area */}
           {hasResponse && activeTab === 'responses' && (
             <div className="relative flex-1 min-h-0">
-            <div ref={responseAreaRef} onScroll={handleResponseScroll} className="overlay-scroll h-full overflow-y-auto px-4 pt-4 pb-4 space-y-4" style={{ maskImage: 'linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%)' }}>
+            <div ref={responseAreaRef} onScroll={handleResponseScroll} className="overlay-scroll h-full overflow-y-auto px-5 py-5 space-y-5">
+              <CoachBoard
+                board={coachBoard}
+                onUpdate={(action) => {
+                  void window.raven.meetingUpdateCoachCard(action).then(setCoachBoard)
+                }}
+              />
               <AnimatePresence initial={false}>
               {responses.map((entry, index) => {
                 const isLatest = index === responses.length - 1
@@ -1245,46 +1298,8 @@ export function OverlayWindow() {
             </div>
           )}
 
-          {/* Quick Actions - Only when recording */}
-          {isRecording && (
-            <div className="px-4 py-2.5 flex items-center gap-2 text-xs tracking-tight text-white/75 border-t border-white/15 flex-nowrap overflow-x-auto whitespace-nowrap">
-              <button
-                onClick={() => { void handleAssist() }}
-                className="hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-              >
-                <Sparkles size={14} className="text-white/70" />
-                Assist
-              </button>
-              <div className="w-[3px] h-[3px] rounded-full bg-white/20 shrink-0" />
-              <button
-                onClick={() => handleQuickAction('what-should-i-say')}
-                className="hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-              >
-                <Wand2 size={14} className="text-white/70" />
-                What should I say?
-              </button>
-              <div className="w-[3px] h-[3px] rounded-full bg-white/20 shrink-0" />
-              <button
-                onClick={() => handleQuickAction('follow-up')}
-                className="hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-              >
-                <MessageSquareText size={14} className="text-white/70" />
-                Follow-up questions
-              </button>
-              <div className="w-[3px] h-[3px] rounded-full bg-white/20 shrink-0" />
-              <button
-                onClick={() => handleQuickAction('recap')}
-                className="hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-              >
-                <RotateCcw size={14} className="text-white/70" />
-                Recap
-              </button>
-              
-            </div>
-          )}
-
           {/* Input Area */}
-          <div className={`mt-auto px-4 py-1 ${isRecording || hasResponse ? 'border-t border-white/15' : ''}`}>
+          <div className={`mt-auto px-4 py-1 ${isMeetingActive || hasResponse ? 'border-t border-white/15' : ''}`}>
             {/* Input Row */}
             <div className="flex items-center gap-3">
               <div className="flex-1 min-w-0 relative">

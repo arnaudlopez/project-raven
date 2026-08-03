@@ -57,6 +57,209 @@ interface SessionMessage {
   createdAt: string;
 }
 
+interface ApiKeyStatus {
+  openai: boolean;
+  deepgram: boolean;
+  anthropic: boolean;
+  secureStorageAvailable: boolean;
+}
+
+interface MeetingAudioState {
+  recordingEnabled: boolean;
+  shadowEnabled: boolean;
+  captureActive: boolean;
+  meetingId: string | null;
+  recordingStatus: 'off' | 'starting' | 'on' | 'stopping' | 'error';
+  shadowStatus: 'off' | 'starting' | 'on' | 'stopping' | 'error';
+  shadowConnection: 'idle' | 'connecting' | 'connected' | 'suspended' | 'error';
+  lastError?: string;
+}
+
+interface MeetingToggleResult {
+  success: boolean;
+  state: MeetingAudioState;
+  error?: string;
+}
+
+export interface PostMeetingPackSummary {
+  meetingId: string;
+  state: 'queued' | 'transcribing' | 'generating_artifacts' | 'completed' | 'waiting_for_key' | 'retryable_error';
+  createdAt: number;
+  updatedAt: number;
+  attempts: number;
+  title: string | null;
+  hasTranscript: boolean;
+  hasPack: boolean;
+  lastError: string | null;
+}
+
+export interface PostMeetingPackView extends PostMeetingPackSummary {
+  transcript: null | {
+    meetingId: string;
+    segments: Array<{ source: 'mic' | 'system'; startMs: number; endMs: number; text: string; languages: string[] }>;
+    text: string;
+  };
+  artifacts: null | {
+    title: string;
+    summary: string;
+    keyPoints: string[];
+    decisions: Array<{ id: string; text: string; sourceSegmentIndexes: number[] }>;
+    actions: Array<{ id: string; text: string; owner: string | null; dueDate: string | null; status: 'open'; sourceSegmentIndexes: number[] }>;
+  };
+  manifest: null | {
+    privacy: {
+      retention: 'until_manual_deletion';
+      coachFramesPersisted: false;
+      remoteProcessing: 'openai_only';
+    };
+  };
+}
+
+interface ShadowGhostDelta {
+  responseId: string;
+  generation: number;
+  delta: string;
+  text: string;
+}
+
+export interface MeetingBrief {
+  version: 2;
+  id: string;
+  revision: number;
+  narrative: string;
+  objective: string;
+  successDefinition: string;
+  expectedOutcomes: string[];
+  identity: {
+    role: string;
+    authority: string;
+    interests: string[];
+    constraints: string[];
+    tone: string;
+    forbiddenCommitments: string[];
+  };
+  agenda: Array<{ id: string; title: string; expectedDecision: string; status: 'pending' | 'active' | 'done' | 'skipped'; timeBudgetMinutes?: number }>;
+  participants: Array<{ id: string; name: string; role: string; interests: string[] }>;
+  questions: { required: string[]; preferred: string[]; forbidden: string[]; sensitive: string[] };
+  context: { modeId: string | null; vocabulary: string[]; notes: string };
+  display: { density: 'compact' | 'balanced' | 'detailed'; enabledCardTypes: ShadowCoachCardType[]; retentionSeconds: number };
+  updatedAt: string;
+}
+
+export type ShadowCoachCardType = 'SAY_NOW' | 'ANSWER' | 'ASK' | 'STEER' | 'WATCH' | 'CONTEXT' | 'NEXT';
+
+export interface ShadowCardPolicy {
+  id: string;
+  type: ShadowCoachCardType;
+  label: string;
+  enabled: boolean;
+  objective: string;
+  trigger: string;
+  instructions: string;
+  priority: number;
+  maxActive: number;
+  example: string;
+}
+
+export interface ShadowProfile {
+  version: 1;
+  id: string;
+  revision: number;
+  name: string;
+  mission: string;
+  style: string;
+  watchFor: string[];
+  forbiddenBehaviors: string[];
+  cardPolicies: ShadowCardPolicy[];
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShadowPreparation {
+  brief: MeetingBrief;
+  profile: ShadowProfile;
+  retainCoachHistory: boolean;
+}
+
+export interface ShadowBriefProposal {
+  field: 'context.notes' | 'profile.watchFor';
+  value: string | string[];
+  sources: Array<{ provider: string; fileName: string }>;
+  confidence: number;
+  generatedAt: string;
+}
+
+export interface ShadowRunState {
+  run: null | {
+    id: string;
+    meetingSessionId: string;
+    status: 'STARTING' | 'RUNNING' | 'ENDING' | 'ENDED' | 'ERROR' | 'INTERRUPTED';
+    recordingEnabledAtStart: boolean;
+    retainCoachHistory: boolean;
+    startedAt: number;
+    endedAt: number | null;
+    interruptedAt: number | null;
+  };
+  activeRevision: number;
+  brief: MeetingBrief | null;
+  profile: ShadowProfile | null;
+}
+
+export interface ShadowHistory {
+  runs: Array<NonNullable<ShadowRunState['run']>>;
+  revisions: Array<{
+    id: string;
+    runId: string;
+    revision: number;
+    source: 'DEFAULT' | 'MANUAL' | 'PREVIOUS' | 'RAG' | 'LIVE_UPDATE';
+    briefSnapshot: MeetingBrief;
+    profileSnapshot: ShadowProfile;
+    status: 'CANDIDATE' | 'ACTIVE' | 'REJECTED';
+    createdAt: number;
+    effectiveFromGeneration: number | null;
+  }>;
+  events: Array<{
+    id: string;
+    runId: string;
+    configRevision: number;
+    turnId: string;
+    generation: number;
+    cardId: string;
+    cardType: ShadowCoachCardType;
+    eventType: 'CREATED' | 'UPDATED' | 'RESOLVED' | 'REMOVED' | 'EXPIRED' | 'PINNED' | 'UNPINNED' | 'IGNORED';
+    text: string;
+    rationale: string;
+    evidence: string[];
+    priority: number;
+    confidence: number;
+    generatedAt: number;
+    displayedAt: number | null;
+    userActionAt: number | null;
+  }>;
+}
+
+export interface ShadowCoachCard {
+  id: string;
+  type: ShadowCoachCardType;
+  title: string;
+  body: string;
+  rationale: string;
+  priority: number;
+  confidence: number;
+  status: 'active' | 'resolved' | 'removed';
+  expiresAt: string;
+  pinned?: boolean;
+  ignored?: boolean;
+}
+
+export interface ShadowCoachBoard {
+  generation: number;
+  turnId: string | null;
+  topic: string;
+  cards: ShadowCoachCard[];
+}
+
 declare global {
   interface Window {
     raven: {
@@ -65,6 +268,8 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<boolean>;
       storeSaveMany: (settings: Record<string, unknown>) => Promise<boolean>;
       apiKeysSave: (deepgramKey: string, anthropicKey: string, openaiKey?: string) => Promise<boolean>;
+      apiKeyStatus: () => Promise<ApiKeyStatus>;
+      openAIApiKeySave: (openaiKey: string) => Promise<ApiKeyStatus>;
       apiKeysHas: () => Promise<boolean>;
       apiKeysClear: () => Promise<boolean>;
       planIsFree: () => Promise<boolean>;
@@ -211,6 +416,37 @@ declare global {
       audioStopRecording: () => Promise<{ success: boolean; duration: number }>;
       audioGetState: () => Promise<{ isRecording: boolean; duration: number }>;
       onRecordingStateChanged: (callback: (state: { isRecording: boolean; endedSessionId?: string | null }) => void) => () => void;
+      meetingGetAudioState: () => Promise<MeetingAudioState>;
+      meetingGetBrief: () => Promise<MeetingBrief>;
+      meetingSaveBrief: (brief: MeetingBrief) => Promise<MeetingBrief>;
+      shadowGetPreparation: () => Promise<ShadowPreparation>;
+      shadowRequestPreparation: () => Promise<boolean>;
+      shadowGetRunState: () => Promise<ShadowRunState>;
+      shadowComposeBrief: (configuration: Pick<ShadowPreparation, 'brief' | 'profile'>) => Promise<{ brief: MeetingBrief; profile: ShadowProfile; proposals: ShadowBriefProposal[] }>;
+      shadowSaveDefault: (configuration: ShadowPreparation) => Promise<ShadowPreparation>;
+      shadowStart: (configuration: ShadowPreparation) => Promise<MeetingToggleResult>;
+      shadowUpdateConfig: (configuration: Pick<ShadowPreparation, 'brief' | 'profile'>) => Promise<ShadowRunState>;
+      shadowEnd: () => Promise<MeetingToggleResult>;
+      shadowGetHistory: (sessionId: string) => Promise<ShadowHistory | null>;
+      shadowExportHistory: (sessionId: string) => Promise<string | null>;
+      shadowDeleteHistory: (sessionId: string, confirmed: boolean) => Promise<boolean>;
+      meetingGetCoachBoard: () => Promise<ShadowCoachBoard>;
+      meetingUpdateCoachCard: (action: { id: string; pinned?: boolean; ignored?: boolean }) => Promise<ShadowCoachBoard>;
+      meetingSetRecordingEnabled: (enabled: boolean) => Promise<MeetingToggleResult>;
+      meetingSetShadowEnabled: (enabled: boolean) => Promise<MeetingToggleResult>;
+      meetingEnd: () => Promise<MeetingToggleResult>;
+      meetingListPostMeetingPacks: () => Promise<PostMeetingPackSummary[]>;
+      meetingGetPostMeetingPack: (meetingId: string) => Promise<PostMeetingPackView | null>;
+      meetingExportPostMeetingPack: (meetingId: string) => Promise<string | null>;
+      meetingDeletePostMeetingPack: (meetingId: string, confirmed: boolean) => Promise<boolean>;
+      onPostMeetingJobUpdated: (callback: (job: PostMeetingPackSummary) => void) => () => void;
+      onMeetingAudioStateChanged: (callback: (state: MeetingAudioState) => void) => () => void;
+      onShadowConnectionState: (callback: (state: Pick<MeetingAudioState, 'shadowConnection'> & { error?: string }) => void) => () => void;
+      onShadowGhostReplyDelta: (callback: (delta: ShadowGhostDelta) => void) => () => void;
+      onShadowCoachBoard: (callback: (board: ShadowCoachBoard) => void) => () => void;
+      onShadowRunState: (callback: (state: ShadowRunState) => void) => () => void;
+      onShadowPreparationRequested: (callback: () => void) => () => void;
+      onShadowHistoryDegraded: (callback: (state: { message: string }) => void) => () => void;
       onTranscriptUpdate: (callback: (data: {
         text: string;
         isFinal: boolean;
@@ -278,15 +514,25 @@ declare global {
       onSyncConnectionState: (callback: (data: { state: 'connected' | 'reconnecting' | 'disconnected' }) => void) => () => void;
       permissionsGetStatus: () => Promise<{ microphone: string; screen: string; accessibility: string }>;
       permissionsRequestMicrophone: () => Promise<boolean>;
+      permissionsRequestScreenRecording: () => Promise<{
+        granted: boolean;
+        status: string;
+        promptAttempted: boolean;
+        requiresRelaunch: boolean;
+        preferencesOpened: boolean;
+      }>;
       permissionsOpenScreenRecording: () => Promise<boolean>;
       permissionsOpenMicrophone: () => Promise<boolean>;
       permissionsRequestAccessibility: () => Promise<boolean>;
       permissionsOpenAccessibility: () => Promise<boolean>;
+      meetingRetryTranscription: (meetingId: string) => Promise<unknown>;
+      meetingDeleteRecording: (meetingId: string) => Promise<boolean>;
       sendOnboardingCompleted: () => void;
       sendHotkeyToggleRecording: () => void;
       reportRendererError: (payload: { message: string; stack?: string; componentStack?: string }) => void;
       onStealthChanged: (callback: (enabled: boolean) => void) => () => void;
       onHotkeyToggleRecording: (callback: () => void) => () => void;
+      onHotkeyToggleShadow: (callback: () => void) => () => void;
       onHotkeyAiSuggestion: (callback: () => void) => () => void;
       onHotkeyClearConversation: (callback: () => void) => () => void;
       onHotkeyScrollUp: (callback: () => void) => () => void;

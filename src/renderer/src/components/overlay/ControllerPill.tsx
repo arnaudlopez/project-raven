@@ -10,11 +10,14 @@ import incognitoIcon from '../../assets/incognito.svg'
 
 interface ControllerPillProps {
   stealthEnabled: boolean
-  isRecording: boolean
+  recordingEnabled: boolean
+  shadowEnabled: boolean
+  shadowConnection: string
   isStarting: boolean
   incognitoMode: boolean
   smartMode?: boolean
   onToggleRecording: () => void
+  onToggleShadow: () => void
   onToggleStealth: () => void
   onToggleIncognito: () => void
   onToggleSmartMode?: () => void
@@ -25,11 +28,14 @@ interface ControllerPillProps {
 
 export function ControllerPill({
   stealthEnabled,
-  isRecording,
+  recordingEnabled,
+  shadowEnabled,
+  shadowConnection,
   isStarting,
   incognitoMode,
   smartMode,
   onToggleRecording,
+  onToggleShadow,
   onToggleStealth,
   onToggleIncognito,
   onToggleSmartMode,
@@ -154,7 +160,7 @@ export function ControllerPill({
       </button>
       </div>
 
-      {/* Mic / Stop Button */}
+      {/* Local recording consent */}
       <div
         onPointerEnter={() => setButtonHovered(true)}
         onPointerLeave={() => setButtonHovered(false)}
@@ -164,11 +170,12 @@ export function ControllerPill({
       <button
         onClick={onToggleRecording}
         disabled={isStarting}
-        onMouseEnter={(e) => showTooltip(isRecording ? 'Stop Session' : 'Start Session', e.currentTarget)}
+        onMouseEnter={(e) => showTooltip(recordingEnabled ? 'Arrêter l’enregistrement local' : 'Enregistrer localement', e.currentTarget)}
         onMouseLeave={clearTooltipHideTimer}
         className="w-8 h-8 flex items-center justify-center rounded-full border border-white/15 bg-gradient-to-b from-[#2e3039] to-[#272a31] shadow-[0_-1px_0_0_rgba(255,255,255,0.3),0_17px_5px_0_transparent,0_11px_4px_0_rgba(0,0,0,0.01),0_6px_4px_0_rgba(0,0,0,0.05),0_3px_3px_0_rgba(0,0,0,0.09),0_1px_1px_0_rgba(0,0,0,0.1)] hover:from-[#3a3d49] hover:to-[#343841] transform-gpu transition-all duration-150 active:scale-[0.97] disabled:opacity-70"
         style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        aria-label={isRecording ? 'Stop Session' : 'Start Session'}
+        aria-label={recordingEnabled ? 'Arrêter l’enregistrement local' : 'Enregistrer localement'}
+        aria-pressed={recordingEnabled}
       >
         {isStarting ? (
           <svg className="w-4 h-4 text-white animate-spin" viewBox="0 0 24 24" fill="none">
@@ -183,7 +190,7 @@ export function ControllerPill({
               strokeLinecap="round"
             />
           </svg>
-        ) : isRecording ? (
+        ) : recordingEnabled ? (
           <div className="w-2.5 h-2.5 bg-white rounded-[2px]" />
         ) : (
           <svg width="17" height="17" viewBox="0 0 24 24" className="text-white/95">
@@ -196,6 +203,40 @@ export function ControllerPill({
               d="M6.25 11.5a.75.75 0 0 1 .75.75 5 5 0 0 0 10 0 .75.75 0 0 1 1.5 0 6.5 6.5 0 0 1-5.75 6.46V21a.75.75 0 0 1-1.5 0v-2.29A6.5 6.5 0 0 1 5.5 12.25a.75.75 0 0 1 .75-.75Z"
             />
           </svg>
+        )}
+      </button>
+      </div>
+
+      {/* GPT Realtime consent, independent from local recording */}
+      <div
+        onPointerEnter={() => setButtonHovered(true)}
+        onPointerLeave={() => setButtonHovered(false)}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation() }}
+        onClick={(e) => e.stopPropagation()}
+      >
+      <button
+        onClick={onToggleShadow}
+        disabled={isStarting}
+        onMouseEnter={(e) => showTooltip(
+          shadowEnabled ? `Terminer le Mode Shadow (${shadowConnection})` : 'Préparer le Mode Shadow',
+          e.currentTarget,
+        )}
+        onMouseLeave={clearTooltipHideTimer}
+        className={`h-8 flex items-center gap-1.5 rounded-full border px-3 shadow-[0_-1px_0_0_rgba(255,255,255,0.3)] transition-all duration-150 active:scale-[0.97] disabled:opacity-70 ${
+          shadowEnabled
+            ? 'border-blue-300/40 bg-gradient-to-b from-blue-500 to-blue-700 text-white'
+            : 'border-white/15 bg-gradient-to-b from-[#2e3039] to-[#272a31] text-white/90 hover:from-[#3a3d49] hover:to-[#343841]'
+        }`}
+        style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+        aria-label={shadowEnabled ? 'Terminer le Mode Shadow' : 'Préparer le Mode Shadow'}
+        aria-pressed={shadowEnabled}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M20 15.2A8.5 8.5 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2Z" fill="currentColor" />
+        </svg>
+        <span className="text-xs font-medium">Shadow</span>
+        {shadowEnabled && (
+          <span className={`h-1.5 w-1.5 rounded-full ${shadowConnection === 'connected' ? 'bg-emerald-300' : 'animate-pulse bg-amber-300'}`} />
         )}
       </button>
       </div>

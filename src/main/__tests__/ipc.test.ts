@@ -6,10 +6,12 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 
 const {
   mockGetAllSettings,
+  mockGetApiKeyStatus,
   mockGetSetting,
   mockSaveSetting,
   mockSaveSettings,
   mockSaveApiKeys,
+  mockSaveOpenAIApiKey,
   mockHasApiKeys,
   mockClearApiKeys,
   mockIsFreeMode,
@@ -17,10 +19,17 @@ const {
   mockResetAll,
 } = vi.hoisted(() => ({
   mockGetAllSettings: vi.fn().mockReturnValue({}),
+  mockGetApiKeyStatus: vi.fn().mockReturnValue({
+    openai: false,
+    deepgram: false,
+    anthropic: false,
+    secureStorageAvailable: true,
+  }),
   mockGetSetting: vi.fn(),
   mockSaveSetting: vi.fn(),
   mockSaveSettings: vi.fn(),
   mockSaveApiKeys: vi.fn(),
+  mockSaveOpenAIApiKey: vi.fn(),
   mockHasApiKeys: vi.fn().mockReturnValue(true),
   mockClearApiKeys: vi.fn(),
   mockIsFreeMode: vi.fn().mockReturnValue(true),
@@ -115,10 +124,12 @@ vi.mock('electron', () => ({
 
 vi.mock('../store', () => ({
   getAllSettings: mockGetAllSettings,
+  getApiKeyStatus: mockGetApiKeyStatus,
   getSetting: mockGetSetting,
   saveSetting: mockSaveSetting,
   saveSettings: mockSaveSettings,
   saveApiKeys: mockSaveApiKeys,
+  saveOpenAIApiKey: mockSaveOpenAIApiKey,
   hasApiKeys: mockHasApiKeys,
   clearApiKeys: mockClearApiKeys,
   isFreeMode: mockIsFreeMode,
@@ -213,6 +224,12 @@ describe('IPC Handlers (registerIpcHandlers)', () => {
     })
     mockClampOverlayBoundsToDisplay.mockImplementation((b) => b)
     mockGetAllSettings.mockReturnValue({})
+    mockGetApiKeyStatus.mockReturnValue({
+      openai: false,
+      deepgram: false,
+      anthropic: false,
+      secureStorageAvailable: true,
+    })
     mockHasApiKeys.mockReturnValue(true)
     mockIsFreeMode.mockReturnValue(true)
     mockIsProMode.mockReturnValue(false)
@@ -246,6 +263,44 @@ describe('IPC Handlers (registerIpcHandlers)', () => {
 
       expect(mockGetSetting).toHaveBeenCalledWith('theme')
       expect(result).toBe('dark')
+    })
+
+    it('never returns an API key to the renderer', () => {
+      mockGetSetting.mockReturnValue('sk-secret')
+
+      const result = handlers['store:get'](fakeEvent(), 'openaiApiKey')
+
+      expect(result).toBeUndefined()
+      expect(mockGetSetting).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('OpenAI key boundary', () => {
+    it('returns status booleans without a secret', () => {
+      const status = {
+        openai: true,
+        deepgram: false,
+        anthropic: false,
+        secureStorageAvailable: true,
+      }
+      mockGetApiKeyStatus.mockReturnValue(status)
+
+      expect(handlers['store:get-api-key-status']()).toBe(status)
+    })
+
+    it('saves the OpenAI key in main and only returns status', () => {
+      mockGetApiKeyStatus.mockReturnValue({
+        openai: true,
+        deepgram: false,
+        anthropic: false,
+        secureStorageAvailable: true,
+      })
+
+      const result = handlers['store:save-openai-key'](fakeEvent(), 'sk-new')
+
+      expect(mockSaveOpenAIApiKey).toHaveBeenCalledWith('sk-new')
+      expect(result).toEqual(expect.objectContaining({ openai: true }))
+      expect(JSON.stringify(result)).not.toContain('sk-new')
     })
   })
 

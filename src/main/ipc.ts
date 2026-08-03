@@ -1,10 +1,12 @@
 import { app, ipcMain, shell, screen, BrowserWindow } from 'electron'
 import {
   getAllSettings,
+  getApiKeyStatus,
   getSetting,
   saveSetting,
   saveSettings,
   saveApiKeys,
+  saveOpenAIApiKey,
   hasApiKeys,
   clearApiKeys,
   isFreeMode,
@@ -15,7 +17,6 @@ import type { LocalSettings } from './store'
 import {
   toggleOverlay,
   showOverlay,
-  showOverlayWindow,
   hideOverlay,
   setStealthMode,
   setOverlayFocusable,
@@ -72,9 +73,20 @@ export function registerIpcHandlers(): void {
     return getAllSettings()
   })
 
+  const API_KEY_FIELDS: readonly string[] = ['deepgramApiKey', 'anthropicApiKey', 'openaiApiKey']
+
   safeHandle('store:get', (key: keyof LocalSettings) => {
     assertString(key, 'key', 100)
+    if (API_KEY_FIELDS.includes(key as string)) return undefined
     return getSetting(key)
+  })
+
+  safeHandle('store:get-api-key-status', () => getApiKeyStatus())
+
+  safeHandle('store:save-openai-key', (openaiKey: string) => {
+    assertString(openaiKey, 'openaiKey', 500)
+    saveOpenAIApiKey(openaiKey)
+    return getApiKeyStatus()
   })
 
   const PROTECTED_STORE_KEYS: readonly string[] = ['mode', 'auth_tokens', 'auth_user', 'deepgramApiKey', 'anthropicApiKey', 'openaiApiKey', 'apiKeysConfigured']
@@ -373,17 +385,6 @@ export function registerIpcHandlers(): void {
     if (dashboard && dashboard.webContents.id === webContentsId) return 'dashboard'
     if (overlay && overlay.webContents.id === webContentsId) return 'overlay'
     return 'unknown'
-  })
-
-  // ---- Recording hotkey from dashboard ----
-  ipcMain.on('hotkey:toggle-recording-from-dashboard', () => {
-    const overlay = getOverlayWindow()
-    if (overlay && !overlay.isDestroyed()) {
-      overlay.webContents.send('hotkey:toggle-recording')
-      if (!overlay.isVisible()) {
-        showOverlayWindow()
-      }
-    }
   })
 
   if (!isProMode()) {

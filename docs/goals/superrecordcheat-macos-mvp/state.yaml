@@ -1,0 +1,1850 @@
+version: 2
+
+goal:
+  title: "Livrer le MVP macOS du copilote de réunion en temps réel"
+  slug: "superrecordcheat-macos-mvp"
+  kind: existing_plan
+  tranche: "Programme séquentiel en quatre tranches; audit final complet."
+  status: done
+  oracle:
+    signal: "Une build macOS lançable démontre le cycle complet du blueprint v0.4, y compris les invariants Enregistrer/Shadow et un smoke test réel gpt-realtime-2.1."
+    cadence: "après chaque Worker package, à chaque gate de tranche et lors de l'audit final"
+    final_proof: "Receipts des quatre gates, vérifications automatisées actuelles, scénarios macOS documentés et preuve du test API réel."
+  intake:
+    original_request: "Programmer les différentes tranches pour qu'elles s'enchaînent avec des niveaux de raisonnement évolutifs, puis démarrer."
+    interpreted_outcome: "Exécuter continuellement le blueprint v0.4 jusqu'à un MVP macOS démontrable, avec gates de tranche et raisonnement adapté au risque."
+    input_shape: existing_plan
+    audience: "Arnaud, premier utilisateur et validateur"
+    authority: approved
+    proof_type: demo
+    completion_proof: "Application macOS lançable, contrôles automatisés applicables, quatre scénarios de consentement, appel Realtime réel et cycle post-réunion démontré."
+    likely_misfire: "S'arrêter après une fondation propre, des mocks ou une tranche isolée sans démonstration réelle de l'application complète."
+    blind_spots_considered:
+      - "Permissions micro et capture système macOS."
+      - "Clé BYOK requise seulement au gate réel; son absence ne doit pas arrêter les tâches locales sûres."
+      - "Dépendances natives Electron, signature/notarisation et stabilité longue durée."
+      - "Frontière open-core et import optionnel ../pro/main/deepLink."
+      - "Conflits de fichiers si Ultra ou plusieurs Workers écrivent en parallèle."
+      - "Coût, latence, reconnexion et annulation Realtime."
+    existing_plan_facts:
+      - "blueprint-copilote-reunion-temps-reel.md v0.4 est la source de vérité produit."
+      - "docs/research/2026-08-02-foundation-audit.md documente la baseline."
+      - "MVP macOS-only, généraliste, BYOK et OpenAI-only."
+      - "Le modèle applicatif cible est gpt-realtime-2.1, sans fallback fournisseur."
+      - "Enregistrer et Mode Shadow sont indépendants; la sortie modèle est texte uniquement."
+
+rules:
+  pm_owns_state: true
+  one_active_task: true
+  max_write_workers: 1
+  no_implementation_without_worker_or_pm_task: true
+  no_completion_without_judge_or_pm_audit: true
+  planning_is_not_completion: true
+  queued_required_worker_blocks_completion: true
+  continuous_until_full_outcome: true
+  missing_input_or_credentials_do_not_stop_goal: true
+  exact_human_approval_can_terminal_wait: true
+  preserve_and_validate_existing_plan: true
+  intake_misfire_must_be_audited: true
+  goal_pressure_requires_oracle: true
+  no_completion_on_weak_proof: true
+  slice_policy:
+    max_consecutive_tiny_tasks: 2
+    prefer_vertical_slices: true
+    judge_picks_largest_safe_slice: true
+    worker_completes_whole_slice: true
+
+agents:
+  scout: installed
+  worker: installed
+  judge: installed
+
+visual_board:
+  selected: local
+  local:
+    status: live
+    url: "http://goalbuddy.localhost:41737/superrecordcheat-macos-mvp/"
+    command: "node /Users/arnaud/.codex/plugins/cache/goalbuddy/goalbuddy/0.4.2/skills/goal-prep/surfaces/local-goal-board/scripts/local-goal-board.mjs --goal docs/goals/superrecordcheat-macos-mvp"
+
+active_task: null
+
+tasks:
+  - id: T001
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: high
+    objective: "Valider le blueprint et l'audit existants comme programme exécutable, puis spécifier le plus grand Worker package sûr pour la tranche 0 Fondation."
+    inputs:
+      - "blueprint-copilote-reunion-temps-reel.md"
+      - "docs/research/2026-08-02-foundation-audit.md"
+      - "AGENTS.md"
+      - "package.json"
+      - "état Git courant"
+    constraints:
+      - "Lecture seule."
+      - "Préserver les faits du plan; valider leur correspondance avec le dépôt avant exécution."
+      - "Séparer les défauts de baseline des régressions futures."
+    expected_output:
+      - "Décision sur la tranche 0"
+      - "Worker objective exact"
+      - "allowed_files exacts"
+      - "verify commands"
+      - "stop_if"
+      - "Risques ou écarts à reporter dans les gates suivantes"
+    receipt:
+      result: done
+      decision: approved
+      full_outcome_complete: false
+      rationale: "Le plan est cohérent avec le dépôt et WP0 est un vrai gate : TypeScript et 630 tests sont verts sous Node 22, mais lint a 2 erreurs/2 avertissements et le bundle OSS échoue sur l'import statique dynamique ../pro/main/deepLink avant packaging. Le lockfile non forcé a supprimé la vulnérabilité critique. Le plus grand package sûr est une réparation Fondation bornée aux configurations de build/CI, à l'import Pro, aux quatre fichiers lint et à un smoke macOS. Les travaux audio restent hors périmètre jusqu'au gate T019."
+      worker_package:
+        objective: "Rendre le socle OSS reproductible sous Node 22 en corrigeant la résolution optionnelle Pro, les quatre constats lint, le pipeline de dépendances et le build/package/smoke macOS, avec tests de non-régression et sans toucher au produit Audio/Realtime."
+        allowed_files:
+          - .github/workflows/ci.yml
+          - package.json
+          - package-lock.json
+          - vite.config.ts
+          - electron-builder.json5
+          - src/main/index.ts
+          - src/main/services/sessionManager.ts
+          - src/renderer/src/components/Onboarding.tsx
+          - src/renderer/src/components/dashboard/SessionList.tsx
+          - src/renderer/src/components/overlay/OverlayWindow.tsx
+          - src/main/__tests__/ossBuildBoundary.test.ts
+          - scripts/bundle-gstreamer-mac.sh
+          - scripts/smoke-macos-app.mjs
+        verify:
+          - "npx -p node@22.23.2 -c 'npm ci'"
+          - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+          - "npx -p node@22.23.2 -c 'npm test'"
+          - "npx -p node@22.23.2 -c 'npm run lint'"
+          - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+          - "npx -p node@22.23.2 -c 'npm run build'"
+        stop_if:
+          - "Le correctif exige de créer, copier ou modifier un chemin de la première section de .premium-paths."
+          - "Un fichier hors allowed_files est nécessaire; retourner un receipt blocked avec le chemin et la raison."
+          - "Le package nécessite une signature/notarisation ou des identifiants Apple non disponibles; produire d'abord un package local non signé démontrable."
+          - "La correction proposée modifie les contrats audio, Recording ou Shadow avant le gate T019."
+          - "La même vérification échoue deux fois sans nouvelle hypothèse testable."
+      evidence:
+        - "blueprint-copilote-reunion-temps-reel.md:567"
+        - "blueprint-copilote-reunion-temps-reel.md:580"
+        - "docs/research/2026-08-02-foundation-audit.md:38"
+        - "docs/research/2026-08-02-foundation-audit.md:92"
+        - "src/main/index.ts:128"
+        - "src/main/index.ts:147"
+        - ".github/workflows/ci.yml:1"
+        - package-lock.json
+        - "npm run lint on 2026-08-02: 2 errors and 2 warnings"
+      subgoal_contract: null
+      parallel_safety: "Single Writer only: build config, main entrypoint and CI are shared choke points; Ultra/parallel Workers are unsafe for T010."
+      blocked_tasks: []
+      missing_evidence:
+        - "A successful local macOS package and launch are not yet available; T010 must produce them or a truthful native-prerequisite blocker."
+      required_board_updates:
+        - "Copy worker_package exactly onto T010 before activation."
+        - "Keep T019 as the tranche gate and do not activate T020 until T019 approves."
+        - "Preserve the pre-goal dirty baseline: package-lock.json modified; AGENTS.md, blueprint and docs/research untracked."
+  - id: T010
+    type: worker
+    assignee: Worker
+    status: blocked
+    reasoning_hint: medium
+    objective: "[Tranche 0 — Fondation] Rendre le socle OSS reproductible sous Node 22 en corrigeant la résolution optionnelle Pro, les quatre constats lint, le pipeline de dépendances et le build/package/smoke macOS, avec tests de non-régression et sans toucher au produit Audio/Realtime."
+    inputs:
+      - "T001 receipt et worker_package approuvé"
+      - "docs/research/2026-08-02-foundation-audit.md"
+      - "AGENTS.md"
+    constraints:
+      - "Le PM doit remplacer allowed_files par les chemins exacts approuvés par T001 avant activation."
+      - "Ne jamais copier ou créer un fichier listé dans .premium-paths."
+      - "Corriger la frontière optionnelle ../pro de façon compatible avec l'édition OSS."
+      - "Ne pas utiliser npm audit fix --force."
+      - "Préserver les modifications utilisateur préexistantes."
+    allowed_files:
+      - ".github/workflows/ci.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "electron-builder.json5"
+      - "src/main/index.ts"
+      - "src/main/services/sessionManager.ts"
+      - "src/renderer/src/components/Onboarding.tsx"
+      - "src/renderer/src/components/dashboard/SessionList.tsx"
+      - "src/renderer/src/components/overlay/OverlayWindow.tsx"
+      - "src/main/__tests__/ossBuildBoundary.test.ts"
+      - "scripts/bundle-gstreamer-mac.sh"
+      - "scripts/smoke-macos-app.mjs"
+    verify:
+      - "npx -p node@22.23.2 -c 'npm ci'"
+      - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+      - "npx -p node@22.23.2 -c 'npm test'"
+      - "npx -p node@22.23.2 -c 'npm run lint'"
+      - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+      - "npx -p node@22.23.2 -c 'npm run build'"
+    stop_if:
+      - "Le correctif exige de créer, copier ou modifier un chemin de la première section de .premium-paths."
+      - "Un fichier hors allowed_files est nécessaire; retourner un receipt blocked avec le chemin et la raison."
+      - "Le package nécessite une signature/notarisation ou des identifiants Apple non disponibles; produire d'abord un package local non signé démontrable."
+      - "La correction proposée modifie les contrats audio, Recording ou Shadow avant le gate T019."
+      - "La même vérification échoue deux fois sans nouvelle hypothèse testable."
+    receipt:
+      result: blocked
+      changed_files:
+        - vite.config.ts
+        - src/main/index.ts
+        - src/main/services/sessionManager.ts
+        - src/renderer/src/components/Onboarding.tsx
+        - src/renderer/src/components/dashboard/SessionList.tsx
+        - src/renderer/src/components/overlay/OverlayWindow.tsx
+      commands:
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npx tsc --noEmit"
+          status: pass
+        - cmd: "npm run build"
+          status: fail
+      summary: "Le lint est désormais vert, TypeScript reste vert, et Rollup ne résout plus les imports premium absents ni posthog-node. Le build principal progresse jusqu'à proLoader.ts, où l'édition OSS n'exporte pas migrateGeneralAssistantPromptV21. Ce nouveau défaut de frontière open-core nécessite src/main/proLoader.ts, hors allowed_files de T010; la carte s'arrête donc honnêtement et transmet une récupération ciblée."
+      deviations:
+        - "Le Worker délégué a été interrompu après un timeout sans changement visible; le PM a exécuté le package en fallback."
+        - "Les commandes finales Node 22, tests, audit et packaging complet restent à rejouer après réparation du nouveau bloqueur."
+      remaining_blockers:
+        - "src/main/proLoader.ts importe statiquement migrateGeneralAssistantPromptV21, export absent de src/main/services/builtinModes.ts sur la branche OSS."
+      verification_attempts: 3
+      stopped_because: "Le correctif exige src/main/proLoader.ts, qui n'appartient pas aux allowed_files de T010."
+  - id: T019
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: high
+    objective: "[Gate tranche 0] Auditer la fondation, exécuter la suite de baseline complète et autoriser ou refuser l'entrée dans Audio/Realtime."
+    inputs:
+      - "T001 et T010 receipts"
+      - "Diff courant"
+      - "Résultats tsc, tests, lint, audit et build"
+    constraints:
+      - "Lecture seule."
+      - "Refuser le passage si le build OSS ou le lancement macOS reste non prouvé."
+      - "Distinguer explicitement défaut préexistant et régression introduite."
+    expected_output:
+      - "complete | not_complete pour la tranche 0"
+      - "Preuves actuelles"
+      - "Tâche de récupération exacte si refus"
+      - "Autorisation d'activer T020 si acceptée"
+    receipt:
+      result: done
+      decision: complete
+      full_outcome_complete: false
+      rationale: "La tranche Fondation est complète : TypeScript, 630 tests, lint, audit sans vulnérabilité critique, build DMG et lancement contrôlé de Raven.app passent sous Node 22. Les échecs corrigés étaient des défauts de baseline OSS (imports Pro optionnels, postinstall et packaging), sans régression restante. L'absence locale de GStreamer/artefacts natifs ne bloque pas ce gate car leur construction appartient à la tranche Audio et une CI macOS dédiée est configurée; son exécution reste une preuve obligatoire avant la release. T020 peut cartographier Audio/Realtime."
+      worker_package:
+        objective: ""
+        allowed_files: []
+        verify: []
+        stop_if: []
+      evidence:
+        - "npm ci passe sous Node v22.23.2 avec electron-builder install-app-deps."
+        - "npx tsc --noEmit passe."
+        - "npm test passe: 31 fichiers, 630 tests; 1 fichier et 3 tests ignorés."
+        - "npm run lint passe avec zéro avertissement."
+        - "npm audit --audit-level=critical passe; zéro vulnérabilité critique."
+        - "npm run build produit release/0.1.0/Raven-Mac-0.1.0-Installer.dmg."
+        - "npm run smoke:macos maintient Raven.app en vie pendant 5 secondes."
+        - "git diff --check passe."
+        - ".github/workflows/ci.yml contient un job macos-14 qui installe GStreamer, exécute build:macos et smoke:macos."
+      subgoal_contract: null
+      parallel_safety: null
+      blocked_tasks: []
+      missing_evidence:
+        - "Exécution effective du job CI macOS avec artefacts Swift, AEC et GStreamer."
+        - "Signature/notarisation Developer ID, requise pour la release mais pas pour le gate Fondation."
+      required_board_updates:
+        - "Activer T020."
+        - "Faire passer goal.tranche à la tranche 1 Audio/Realtime."
+  - id: T011
+    type: worker
+    assignee: Worker
+    status: blocked
+    reasoning_hint: medium
+    objective: "[Récupération tranche 0] Réparer l'incompatibilité proLoader/builtinModes de l'édition OSS, puis terminer la CI, le package et le smoke macOS de la Fondation."
+    inputs:
+      - "T010 blocked receipt"
+      - "Diff Fondation déjà présent"
+      - "docs/research/2026-08-02-foundation-audit.md"
+    constraints:
+      - "Ne pas modifier src/main/services/builtinModes.ts, fichier partagé mais épinglé différemment entre branches."
+      - "Préserver le comportement Pro lorsque l'export optionnel existe."
+      - "Ne jamais créer ni copier un chemin premium."
+      - "Ne pas toucher aux contrats Audio/Realtime."
+    allowed_files:
+      - ".github/workflows/ci.yml"
+      - "package.json"
+      - "vite.config.ts"
+      - "electron-builder.json5"
+      - "src/main/proLoader.ts"
+      - "src/main/__tests__/proLoader.test.ts"
+      - "scripts/bundle-gstreamer-mac.sh"
+      - "scripts/smoke-macos-app.mjs"
+    verify:
+      - "npx -p node@22.23.2 -c 'npm ci'"
+      - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+      - "npx -p node@22.23.2 -c 'npm test'"
+      - "npx -p node@22.23.2 -c 'npm run lint'"
+      - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+      - "npx -p node@22.23.2 -c 'npm run build'"
+    stop_if:
+      - "Un nouveau fichier source hors allowed_files est nécessaire."
+      - "Le correctif exige de modifier un chemin premium ou builtinModes.ts."
+      - "Signature/notarisation nécessite des identifiants Apple; conserver une preuve de package local non signé."
+      - "La même vérification échoue deux fois sans nouvelle hypothèse testable."
+    receipt:
+      result: blocked
+      changed_files:
+        - src/main/proLoader.ts
+      commands:
+        - cmd: "npx tsc --noEmit"
+          status: pass
+        - cmd: "npx vitest run src/main/__tests__/proLoader.test.ts"
+          status: pass
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run build"
+          status: fail
+      summary: "proLoader tolère maintenant l'export de migration absent au niveau TypeScript et ses tests passent. Rollup révèle toutefois le même import statique absent dans src/main/index.ts et détecte encore la propriété optionnelle de proLoader lors du tree-shaking. index.ts est hors allowed_files de T011; une récupération commune aux deux points d'entrée est requise avant packaging."
+      deviations: []
+      remaining_blockers:
+        - "src/main/index.ts importe statiquement migrateGeneralAssistantPromptV21, absent de builtinModes OSS."
+        - "L'accès optionnel de proLoader doit masquer le nom d'export à l'analyse statique Rollup."
+      verification_attempts: 1
+      stopped_because: "La correction suivante exige src/main/index.ts, hors allowed_files de T011."
+  - id: T020
+    type: scout
+    assignee: Scout
+    status: done
+    reasoning_hint: low
+    objective: "[Tranche 1 — Audio/Realtime] Cartographier les chemins audio, IPC, état renderer/main, tests et points d'intégration OpenAI avant toute modification."
+    inputs:
+      - "Blueprint WP1-WP2"
+      - "Code de capture audio, transcription, IPC et état UI"
+      - "T019 receipt"
+    constraints:
+      - "Lecture seule."
+      - "Tracer séparément micro, système, recording et Shadow."
+      - "Identifier les frontières exactes où le renderer ne doit pas recevoir la clé ou le WebSocket."
+    expected_output:
+      - "Carte des flux et fichiers"
+      - "Risques de concurrence, resampling et backpressure"
+      - "Tests existants et lacunes"
+      - "Candidats de Worker packages"
+    receipt:
+      result: done
+      summary: "Raven n'a qu'un état isRecording : il démarre capture native et éventuellement Deepgram, route chaque buffer sans timestamp vers un provider, puis crée/termine une session; aucun fichier audio n'est écrit. macOS émet deux sources PCM16 mono 16 kHz mais son protocole ne transporte que source+taille; Windows possède des timestamps que l'adaptateur jette. Le renderer expose un unique bouton et peut actuellement relire les clés. Aucun client Realtime, resampler 24 kHz, file bornée ou corrélation génération/réponse n'existe. Les dépendances ws/OpenAI et les tests AudioManager fournissent une base, mais quatre modes, secret main-only, isolation OOB et API réelle restent à couvrir."
+      evidence:
+        - "src/native/swift/AudioCapture/Sources/AudioCapture/main.swift:29-30,232-259,416-445 produit PCM s16 mono 16 kHz séparé micro/système."
+        - "src/native/swift/AudioCapture/Sources/AudioCapture/main.swift:520-529 écrit seulement sourceByte+length+data, sans timestamp."
+        - "src/main/systemAudioNative.ts:20-21 et 495-518 réduit le contrat à buffer+source; 670-676 jette chunk.timestamp sous Windows."
+        - "src/main/audioManager.ts:75-97 route directement les chunks vers activeProvider uniquement lorsque isRecording est vrai."
+        - "src/main/audioManager.ts:145-306 couple audio:start-recording, permissions, fournisseurs Deepgram/Pro, capture et session."
+        - "src/main/audioManager.ts:379-430 arrête ensemble capture, transcription et session; aucun writer audio n'est présent."
+        - "src/preload/index.ts:122-132 et src/renderer/src/types/global.d.ts:210-213 exposent un unique état Recording."
+        - "src/renderer/src/components/dashboard/Header.tsx:358-371 et OverlayWindow.tsx:445-495 n'offrent qu'un contrôle de session/recording."
+        - "src/main/store.ts:198-205 conserve en clair si safeStorage est indisponible; ipc.ts:71-78 retourne les secrets et ApiKeysTab.tsx:30-46 les relit dans le renderer."
+        - "package.json:68,78 contient openai et ws, mais aucune occurrence gpt-realtime/session.update/input_audio_buffer/response.create n'existe dans src."
+        - "src/main/__tests__/audioManager.test.ts couvre démarrage/arrêt, permissions, provider et panne capture; e2e/recording.spec.ts ne prouve aucune transition réelle."
+      facts:
+        - "Flux micro: AUHAL -> resampling Swift 16 kHz -> protocole stdout -> AEC clean mic -> callback main."
+        - "Flux système: ScreenCaptureKit 48 kHz -> resampling Swift 16 kHz -> protocole stdout -> alimentation AEC et callback main."
+        - "Route dite Recording actuelle: capture -> Deepgram/AssemblyAI/Recall -> transcript/session SQLite; aucun AudioAsset."
+        - "Route Shadow actuelle: inexistante; le WebSocket Realtime devra être détenu par le main process et n'exposer que des états/cartes sérialisables au renderer."
+        - "Risques principaux: ordre inter-source perdu, séquences absentes, resampling 16->24 inexistant, Buffer.concat parse non borné en fréquence, absence de file/backpressure Realtime, arrêt global en cas d'échec transcription et deltas périmés non corrélés."
+        - "Tests manquants: AudioFrame/horloge/sequence, AudioRouter quatre combinaisons, arrêt indépendant, zéro fichier/réseau par défaut, resampling durée/dérive/chunks, backpressure/reconnexion, text-only/OOB, cancellation/generation et live opt-in."
+        - "Candidat package 1: AudioFrame + CaptureService/Router/ConsentState + IPC et deux contrôles, avec consommateurs Recording et Shadow injectables et matrice déterministe."
+        - "Candidat package 2: durcissement secret main-only + RealtimeAudioAdapter 24 kHz + OpenAIRealtimeClient/ghost lane OOB + métriques/cancellation, tests mock puis test live séparé."
+      contradictions:
+        - "Le mot Recording actuel signifie capture/transcription mais le blueprint exige qu'Enregistrer soit une route locale indépendante."
+        - "Le blueprint interdit clé et WebSocket dans le renderer, alors que store:get/get-all et ApiKeysTab exposent aujourd'hui les clés déchiffrées au renderer."
+        - "L'invariant fail-closed safeStorage est violé par encryptValue qui retourne la valeur en clair lorsque le coffre est indisponible."
+        - "Une panne durable de transcription Pro appelle stopRecordingInternal, contraire à l'indépendance réseau de l'enregistrement futur."
+      ambiguity_requiring_judge:
+        - "Décider si T022 englobe les deux candidats dans une seule tranche verticale ou impose AudioCore/secret d'abord puis Realtime."
+        - "Décider la compatibilité temporaire des anciens canaux audio:* et du raccourci unique pendant la migration UI."
+        - "Définir la borne de file Shadow et la politique exacte drop/suspend/reconnect sans affecter Recording."
+        - "Déterminer si le protocole Swift doit transporter les timestamps natifs ou si une horloge monotone au point d'ingestion main suffit au premier spike macOS."
+      commands:
+        - "rg --files src test tests e2e"
+        - "rg -n -i 'openai|realtime|websocket|shadow|record|capture|audio|pcm|resampl|backpressure|ipcMain|ipcRenderer' src e2e package.json blueprint-copilote-reunion-temps-reel.md"
+        - "nl -ba src/main/audioManager.ts"
+        - "nl -ba src/main/systemAudioNative.ts"
+        - "nl -ba src/native/swift/AudioCapture/Sources/AudioCapture/main.swift"
+        - "nl -ba src/main/store.ts src/main/ipc.ts src/preload/index.ts src/renderer/src/types/global.d.ts"
+        - "rg -n 'WebSocket|response.create|session.update|input_audio_buffer|semantic_vad|gpt-realtime|realtime' src package.json"
+      note_needed: false
+  - id: T012
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération tranche 0] Unifier la compatibilité builtinModes OSS des deux points d'entrée, puis pousser le build jusqu'au package/smoke macOS et terminer la CI Fondation."
+    inputs:
+      - "T010 et T011 blocked receipts"
+      - "Diff Fondation courant"
+    constraints:
+      - "Ne pas modifier src/main/services/builtinModes.ts."
+      - "Masquer l'export Pro optionnel à l'analyse statique tout en l'appelant lorsqu'il existe."
+      - "Ne jamais créer ni copier un chemin premium."
+      - "Ne pas toucher aux contrats Audio/Realtime."
+    allowed_files:
+      - ".github/workflows/ci.yml"
+      - "package.json"
+      - "vite.config.ts"
+      - "electron-builder.json5"
+      - "src/main/index.ts"
+      - "src/main/proLoader.ts"
+      - "src/main/__tests__/proLoader.test.ts"
+      - "scripts/bundle-gstreamer-mac.sh"
+      - "scripts/smoke-macos-app.mjs"
+    verify:
+      - "npx -p node@22.23.2 -c 'npm ci'"
+      - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+      - "npx -p node@22.23.2 -c 'npm test'"
+      - "npx -p node@22.23.2 -c 'npm run lint'"
+      - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+      - "npx -p node@22.23.2 -c 'npm run build'"
+    stop_if:
+      - "Un nouveau fichier source hors allowed_files est nécessaire."
+      - "Le correctif exige de modifier un chemin premium ou builtinModes.ts."
+      - "Signature/notarisation nécessite des identifiants Apple; conserver une preuve de package local non signé."
+      - "La même vérification échoue deux fois sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      changed_files:
+        - .github/workflows/ci.yml
+        - package.json
+        - electron-builder.json5
+        - src/main/index.ts
+        - src/main/proLoader.ts
+        - scripts/bundle-gstreamer-mac.sh
+        - scripts/smoke-macos-app.mjs
+      commands:
+        - cmd: "npx -p node@22.23.2 -c 'npm ci'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c './node_modules/.bin/tsc --noEmit'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c 'npm test'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c 'npm run lint'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c 'npm run build'"
+          status: pass
+        - cmd: "npx -p node@22.23.2 -c 'npm run smoke:macos'"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "La Fondation OSS est reproductible sous Node 22 : npm ci reconstruit les modules natifs Electron, 630 tests/TypeScript/lint/audit critique passent, Rollup tolère les modules Pro absents, le DMG est produit et l'application packagée reste active pendant le smoke. La CI comporte désormais un job macOS qui construit Swift, AEC et le bundle GStreamer avant package/smoke; le bundle exige le plugin webrtcdsp et les bibliothèques requises."
+      deviations:
+        - "Le build:macos natif complet n'a pas été exécuté localement : Homebrew voulait mettre à niveau 33 formules existantes. L'opération a été refusée sans mutation et le chemin est confié au runner macOS propre de CI."
+      remaining_blockers:
+        - "T019 doit décider si la configuration CI native non encore exécutée sur GitHub suffit au gate ou si une run CI distante est requise avant la tranche Audio/Realtime."
+        - "Le package local smoke est non signé et a été construit sans les ressources AEC/GStreamer locales; la CI build:macos est configurée pour les produire."
+      verification_attempts: 2
+      stopped_because: null
+  - id: T021
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: xhigh
+    objective: "[Tranche 1 — Architecture] Transformer la carte audio en un package sûr pour AudioCore, les deux opt-ins, le client Realtime et l'isolation conversationnelle."
+    inputs:
+      - "T020 receipt"
+      - "Blueprint WP1-WP2 et critères AC correspondants"
+      - "Documentation OpenAI Realtime officielle actuelle"
+    constraints:
+      - "Lecture seule."
+      - "Préserver micro et système comme sources identifiables dans AudioFrame."
+      - "Exiger un vrai resampling 16 kHz vers 24 kHz sur la route Shadow."
+      - "Exiger texte uniquement, conversation none pour le coaching et rejet des deltas périmés."
+      - "N'autoriser Ultra que pour des recherches ou périmètres prouvés disjoints."
+    expected_output:
+      - "Décision architecturale"
+      - "Premier Worker package exact avec allowed_files, verify et stop_if"
+      - "Séquençage des packages suivants"
+      - "Plan de preuve Realtime réelle"
+    receipt:
+      result: done
+      decision: approved
+      full_outcome_complete: false
+      rationale: "La carte T020 et la documentation officielle autorisent une tranche verticale unique : AudioFrame horodatée au point d’ingestion main, routeur à deux consentements, écriture locale progressive, adaptateur 16→24 kHz, WebSocket main-only et lane ghost OOB. La capture ne démarre que si une route est active; chaque route démarre/s’arrête transactionnellement. Le Shadow ne met pas l’audio en file hors ligne et coupe sur backpressure. Les réponses utilisent metadata turn/generation, response_id et conversation:none; tout delta périmé est rejeté. Le coffre doit échouer fermé et les lectures IPC de secrets disparaissent. T023 gardera la preuve live séparée."
+      worker_package:
+        objective: "Remplacer le pipeline capture/transcription Raven par une boucle macOS AudioCore verticale : AudioFrame 16 kHz horodatée, capture unique, Enregistrer et Mode Shadow indépendants, pistes locales progressives, mix/resampling 24 kHz, client gpt-realtime-2.1 text-only OOB et UI/IPC non ambigus, avec clé et WebSocket confinés au main process."
+        allowed_files:
+          - package.json
+          - package-lock.json
+          - src/main/audioManager.ts
+          - src/main/systemAudioNative.ts
+          - src/main/store.ts
+          - src/main/ipc.ts
+          - src/main/index.ts
+          - src/main/audio/types.ts
+          - src/main/audio/audioRouter.ts
+          - src/main/audio/realtimeAudioAdapter.ts
+          - src/main/audio/recordingRoute.ts
+          - src/main/realtime/openAIRealtimeClient.ts
+          - src/main/realtime/shadowOrchestrator.ts
+          - src/main/realtime/shadowSession.ts
+          - src/main/__tests__/audioManager.test.ts
+          - src/main/__tests__/audioRouter.test.ts
+          - src/main/__tests__/realtimeAudioAdapter.test.ts
+          - src/main/__tests__/recordingRoute.test.ts
+          - src/main/__tests__/openAIRealtimeClient.test.ts
+          - src/main/__tests__/shadowOrchestrator.test.ts
+          - src/main/__tests__/store.test.ts
+          - src/main/__tests__/ipc.test.ts
+          - src/preload/index.ts
+          - src/renderer/src/types/global.d.ts
+          - src/renderer/src/components/Onboarding.tsx
+          - src/renderer/src/components/dashboard/Dashboard.tsx
+          - src/renderer/src/components/dashboard/Header.tsx
+          - src/renderer/src/components/dashboard/RecordingChip.tsx
+          - src/renderer/src/components/dashboard/settings/ApiKeysTab.tsx
+          - src/renderer/src/components/overlay/ControllerPill.tsx
+          - src/renderer/src/components/overlay/OverlayWindow.tsx
+          - src/renderer/src/components/overlay/TranscriptTab.tsx
+        verify:
+          - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+          - "npx -p node@22.23.2 -c 'npx vitest run src/main/__tests__/audioRouter.test.ts src/main/__tests__/realtimeAudioAdapter.test.ts src/main/__tests__/recordingRoute.test.ts src/main/__tests__/openAIRealtimeClient.test.ts src/main/__tests__/shadowOrchestrator.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/store.test.ts src/main/__tests__/ipc.test.ts'"
+          - "npx -p node@22.23.2 -c 'npm test'"
+          - "npx -p node@22.23.2 -c 'npm run lint'"
+          - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+          - "npx -p node@22.23.2 -c 'npm run build'"
+          - "git diff --check"
+        stop_if:
+          - "Un fichier hors allowed_files est réellement nécessaire; bloquer et créer une récupération bornée."
+          - "Le chemin exige un module premium ou un fallback Deepgram/Anthropic/Recall/AssemblyAI."
+          - "Une clé doit être imprimée, lue par le renderer ou persistée sans safeStorage."
+          - "La configuration Realtime acceptée diffère de la documentation officielle au point de nécessiter la preuve live T023."
+          - "Deux échecs identiques surviennent sans nouvelle hypothèse testable."
+      evidence:
+        - "OpenAI Realtime WebSocket officiel: wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1 avec Authorization Bearer côté serveur/main."
+        - "La session officielle accepte output_modalities:[text], audio/pcm rate 24000 et semantic_vad."
+        - "Les docs VAD confirment eagerness high ainsi que create_response/interrupt_response configurables en conversation."
+        - "Les docs OOB exigent response.conversation=none et recommandent metadata pour distinguer les réponses parallèles."
+        - "La référence response.cancel accepte response_id et termine par response.done status cancelled."
+        - "response.output_text.delta porte response_id; le rejet local par génération est donc déterministe."
+        - "T020 prouve que Raven fournit déjà PCM16 mono 16 kHz micro/système mais perd timestamps et couple isRecording à la transcription."
+      subgoal_contract: null
+      parallel_safety:
+        safe: false
+        reason: "AudioManager, IPC, preload et états renderer constituent une frontière contractuelle unique; un seul Writer doit la modifier."
+      blocked_tasks: []
+      missing_evidence:
+        - "Acceptation réelle du session.update exact et de la fixture PCM par gpt-realtime-2.1."
+        - "Mesure de latence et preuve d’absence d’événement audio contre la vraie API; réservées à T023."
+      required_board_updates:
+        - "Copier worker_package dans T022 et activer T022."
+        - "Réserver T023 à la matrice intégrée, au walkthrough macOS et au smoke live expurgé."
+  - id: T022
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 1 — Implémentation] Construire la boucle verticale AudioCore + Enregistrer/Shadow indépendants + client OpenAI Realtime textuel selon le package approuvé par T021."
+    inputs:
+      - "T021 receipt et worker_package"
+      - "Blueprint WP1-WP2"
+      - "AGENTS.md"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "Un seul Worker écrit dans le cœur audio, Electron main ou IPC."
+      - "Aucun secret, WebSocket Realtime ou stockage de clé dans le renderer."
+      - "Aucune sortie audio modèle ni fallback fournisseur."
+      - "L'enregistrement local reste indépendant du réseau et du Shadow."
+    allowed_files:
+      - "package.json"
+      - "package-lock.json"
+      - "src/main/audioManager.ts"
+      - "src/main/systemAudioNative.ts"
+      - "src/main/store.ts"
+      - "src/main/ipc.ts"
+      - "src/main/index.ts"
+      - "src/main/audio/types.ts"
+      - "src/main/audio/audioRouter.ts"
+      - "src/main/audio/realtimeAudioAdapter.ts"
+      - "src/main/audio/recordingRoute.ts"
+      - "src/main/realtime/openAIRealtimeClient.ts"
+      - "src/main/realtime/shadowOrchestrator.ts"
+      - "src/main/realtime/shadowSession.ts"
+      - "src/main/__tests__/audioManager.test.ts"
+      - "src/main/__tests__/audioRouter.test.ts"
+      - "src/main/__tests__/realtimeAudioAdapter.test.ts"
+      - "src/main/__tests__/recordingRoute.test.ts"
+      - "src/main/__tests__/openAIRealtimeClient.test.ts"
+      - "src/main/__tests__/shadowOrchestrator.test.ts"
+      - "src/main/__tests__/store.test.ts"
+      - "src/main/__tests__/ipc.test.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/renderer/src/components/Onboarding.tsx"
+      - "src/renderer/src/components/dashboard/Dashboard.tsx"
+      - "src/renderer/src/components/dashboard/Header.tsx"
+      - "src/renderer/src/components/dashboard/RecordingChip.tsx"
+      - "src/renderer/src/components/dashboard/settings/ApiKeysTab.tsx"
+      - "src/renderer/src/components/overlay/ControllerPill.tsx"
+      - "src/renderer/src/components/overlay/OverlayWindow.tsx"
+      - "src/renderer/src/components/overlay/TranscriptTab.tsx"
+    verify:
+      - "npx -p node@22.23.2 -c 'npx tsc --noEmit'"
+      - "npx -p node@22.23.2 -c 'npx vitest run src/main/__tests__/audioRouter.test.ts src/main/__tests__/realtimeAudioAdapter.test.ts src/main/__tests__/recordingRoute.test.ts src/main/__tests__/openAIRealtimeClient.test.ts src/main/__tests__/shadowOrchestrator.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/store.test.ts src/main/__tests__/ipc.test.ts'"
+      - "npx -p node@22.23.2 -c 'npm test'"
+      - "npx -p node@22.23.2 -c 'npm run lint'"
+      - "npx -p node@22.23.2 -c 'npm audit --audit-level=critical'"
+      - "npx -p node@22.23.2 -c 'npm run build'"
+      - "git diff --check"
+    stop_if:
+      - "Le contrat AudioFrame ou la responsabilité main/renderer reste ambigu."
+      - "Des fichiers hors allowed_files sont nécessaires."
+      - "Deux échecs identiques sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      changed_files:
+        - src/main/audioManager.ts
+        - src/main/systemAudioNative.ts
+        - src/main/store.ts
+        - src/main/ipc.ts
+        - src/main/index.ts
+        - src/main/audio/types.ts
+        - src/main/audio/audioRouter.ts
+        - src/main/audio/realtimeAudioAdapter.ts
+        - src/main/audio/recordingRoute.ts
+        - src/main/realtime/openAIRealtimeClient.ts
+        - src/main/realtime/shadowOrchestrator.ts
+        - src/main/realtime/shadowSession.ts
+        - src/main/__tests__/audioManager.test.ts
+        - src/main/__tests__/audioRouter.test.ts
+        - src/main/__tests__/realtimeAudioAdapter.test.ts
+        - src/main/__tests__/recordingRoute.test.ts
+        - src/main/__tests__/openAIRealtimeClient.test.ts
+        - src/main/__tests__/shadowOrchestrator.test.ts
+        - src/main/__tests__/store.test.ts
+        - src/main/__tests__/ipc.test.ts
+        - src/preload/index.ts
+        - src/renderer/src/types/global.d.ts
+        - src/renderer/src/components/Onboarding.tsx
+        - src/renderer/src/components/dashboard/Dashboard.tsx
+        - src/renderer/src/components/dashboard/Header.tsx
+        - src/renderer/src/components/dashboard/RecordingChip.tsx
+        - src/renderer/src/components/dashboard/settings/ApiKeysTab.tsx
+        - src/renderer/src/components/overlay/ControllerPill.tsx
+        - src/renderer/src/components/overlay/OverlayWindow.tsx
+        - src/renderer/src/components/overlay/TranscriptTab.tsx
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run <8 focused T022 suites> (125 tests)"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run (612 tests, 3 skipped)"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/eslint/bin/eslint.js ."
+          status: pass
+        - cmd: "npm audit --audit-level=critical (zero critical vulnerabilities)"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vite/bin/vite.js build"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/electron-builder/out/cli/cli.js --mac --config electron-builder.json5 (DMG produced)"
+          status: pass
+        - cmd: "npm run smoke:macos (packaged app stayed alive)"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "La boucle verticale AudioCore est opérationnelle : AudioFrame PCM16 mono 16 kHz horodatée dans le main, capture unique et routeur à deux consentements, enregistrement progressif local sans réseau, mix chronologique et resampling exact 24 kHz, client gpt-realtime-2.1 main-only textuel, réponses ghost conversation:none corrélées par génération et response_id, annulation ciblée et rejet des deltas périmés. Le renderer expose deux boutons indépendants Enregistrer/Mode Shadow. Les clés échouent fermé avec safeStorage et aucune lecture IPC de secret n'est possible. L'onboarding est OpenAI-only et la transcription live héritée n'est plus présentée comme une fonction du MVP."
+      deviations:
+        - "Les invocations npx -p ... -c approuvées échouent avec la version npm locale; les mêmes binaires ont été exécutés explicitement sous node@22.23.2."
+        - "Le bundle macOS local est non signé et signale l'absence des artefacts Swift/AEC/GStreamer locaux; le démarrage Electron est néanmoins prouvé. La construction native et le walkthrough audio réel restent réservés à T023."
+        - "Le dépôt source contient encore des surfaces legacy de test de transcription et un OverlayToolbar non monté hors allowed_files; elles ne sont plus reliées au nouveau chemin AudioManager et devront être supprimées ou migrées dans un package borné ultérieur."
+      remaining_blockers:
+        - "T023 doit construire l'helper Swift local, exécuter la matrice intégrée et prouver une session réelle gpt-realtime-2.1 avec la clé BYOK sans l'exposer."
+        - "L'audit contient deux vulnérabilités hautes transitives sharp/libvips et une faible esbuild Windows-only; zéro critique. Le seul correctif sharp proposé force une rétrogradation cassante de @xenova/transformers et n'a pas été appliqué."
+      verification_attempts: 4
+      stopped_because: null
+  - id: T023
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 1 — Preuve réelle] Ajouter et exécuter les tests opt-in Realtime, la matrice des quatre modes Enregistrer/Shadow et le walkthrough macOS avec permissions réelles."
+    inputs:
+      - "T022 receipt"
+      - "Clé BYOK fournie via le mécanisme sécurisé de l'application"
+      - "Critères AC du blueprint pour les modes, latence, annulation et isolation"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "Ne jamais écrire, imprimer ou committer la clé API."
+      - "Une clé absente bloque seulement l'appel réel; continuer les preuves locales sûres."
+      - "Le smoke test doit utiliser gpt-realtime-2.1 et ne produire aucune sortie audio."
+    allowed_files:
+      - "package.json"
+      - "src/main/__tests__/audioModeMatrix.test.ts"
+      - "src/main/__tests__/openAIRealtimeLive.test.ts"
+      - "scripts/smoke-openai-realtime.mjs"
+      - "scripts/walkthrough-macos-audio.mjs"
+      - "docs/research/2026-08-02-tranche1-realtime-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/audioModeMatrix.test.ts"
+      - "OPENAI_LIVE_TEST=1 npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/openAIRealtimeLive.test.ts"
+      - "npm run build:swift"
+      - "node scripts/walkthrough-macos-audio.mjs"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run"
+      - "npm audit --audit-level=critical"
+    stop_if:
+      - "Une permission macOS ou la clé BYOK exige une action de l'utilisateur et aucune autre preuve locale ne reste."
+      - "Le test risque d'exposer un secret."
+      - "Des fichiers hors allowed_files sont nécessaires."
+    receipt:
+      result: done
+      changed_files:
+        - package.json
+        - src/main/__tests__/audioModeMatrix.test.ts
+        - src/main/__tests__/openAIRealtimeLive.test.ts
+        - scripts/smoke-openai-realtime.mjs
+        - scripts/walkthrough-macos-audio.mjs
+        - docs/research/2026-08-02-tranche1-realtime-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/audioModeMatrix.test.ts (4 tests)"
+          status: pass
+        - cmd: "npm run test:realtime:live"
+          status: pass
+        - cmd: "npm run build:swift"
+          status: pass
+        - cmd: "MACOS_AUDIO_WALKTHROUGH=1 npm run walkthrough:macos-audio (micFrames=377, systemFrames=388)"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run (623 passed, 4 skipped)"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "La matrice 00/10/01/11, le helper Swift et le walkthrough non persistant passent. Le smoke récupère maintenant la clé du stockage sécurisé sous le nom interne project-raven, sans la renvoyer au parent. L’appel réel gpt-realtime-2.1 a terminé avec premier delta texte à 2500 ms, 109 caractères, zéro événement audio sortant, zéro chunk perdu et zéro erreur protocole."
+      deviations:
+        - "Le mot de passe du Trousseau et les consentements macOS restent exclusivement saisis par l’utilisateur; aucune credential n’a été reçue par Codex."
+      remaining_blockers:
+        - "Le gate T029 doit auditer le retour utilisateur sur la détection Microphone de la build ad hoc et exiger une récupération si l’onboarding reste bloqué après l’autorisation Trousseau."
+      verification_attempts: 11
+      stopped_because: null
+  - id: T024
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération tranche 1] Rendre la révocation de consentement synchrone au point d'appel tout en conservant les transitions audio sérialisées."
+    inputs:
+      - "T023 receipt blocked et matrice 11"
+      - "Contrat AudioRouter approuvé par T021"
+    constraints:
+      - "Ne modifier que le routeur et ses deux tests de consentement."
+      - "La dernière intention utilisateur gagne même si trois toggles sont mis en file."
+      - "Aucune trame ne rejoint une route dès l'appel de désactivation."
+    allowed_files:
+      - "src/main/audio/audioRouter.ts"
+      - "src/main/__tests__/audioRouter.test.ts"
+      - "src/main/__tests__/audioModeMatrix.test.ts"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/audioRouter.test.ts src/main/__tests__/audioModeMatrix.test.ts"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run"
+      - "git diff --check"
+    stop_if:
+      - "La correction exige un changement de contrat IPC ou un fichier hors allowed_files."
+      - "Deux échecs identiques surviennent sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      changed_files:
+        - src/main/audio/audioRouter.ts
+        - src/main/__tests__/audioRouter.test.ts
+        - src/main/__tests__/audioModeMatrix.test.ts
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/audioRouter.test.ts src/main/__tests__/audioModeMatrix.test.ts (12 tests)"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run (617 tests, 3 skipped)"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "AudioRouter sépare désormais l'intention de consentement synchrone des états de transition sérialisés. Une désactivation bloque les trames dans le même tour d'événement, avant tout await, et un compteur de génération garantit que la dernière intention gagne lorsque true/false/true sont mis en file. La matrice 00/10/01/11 est entièrement verte."
+      deviations: []
+      remaining_blockers: []
+      verification_attempts: 2
+      stopped_because: null
+  - id: T025
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération sécurité native] Supprimer la vulnérabilité critique du toolchain AEC en migrant cmake-js 7 vers 8 sans casser la compilation Electron arm64."
+    inputs:
+      - "Audit npm de src/native/aec"
+      - "Addon raven-aec.node compilé avec GStreamer 1.28.5"
+    constraints:
+      - "Ne modifier que les deux manifestes npm du sous-projet AEC."
+      - "Ne pas utiliser npm audit fix --force."
+      - "Conserver Node 22 et le build arm64."
+    allowed_files:
+      - "src/native/aec/package.json"
+      - "src/native/aec/package-lock.json"
+    verify:
+      - "cd src/native/aec && npm ci"
+      - "cd src/native/aec && npm run build"
+      - "cd src/native/aec && npm audit --audit-level=critical"
+      - "bash scripts/verify-gstreamer-build.sh"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+    stop_if:
+      - "cmake-js 8 exige une modification C++/CMake hors allowed_files."
+      - "Le correctif impose une rétrogradation ou npm audit fix --force."
+      - "Deux builds identiques échouent sans nouvelle hypothèse."
+    receipt:
+      result: done
+      changed_files:
+        - src/native/aec/package.json
+        - src/native/aec/package-lock.json
+      commands:
+        - cmd: "cd src/native/aec && npm ci"
+          status: pass
+        - cmd: "cd src/native/aec && npm run build"
+          status: pass
+        - cmd: "cd src/native/aec && npm audit --audit-level=critical"
+          status: pass
+        - cmd: "bash scripts/verify-gstreamer-build.sh"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "Le toolchain AEC utilise maintenant cmake-js 8.0.0 avec tar 7.5.22, axios 1.19.0 et form-data 4.0.6. Le sous-projet passe de 83 à 41 dépendances, son audit passe de 4 vulnérabilités dont 1 critique à zéro vulnérabilité, et raven-aec.node arm64 se reconstruit avec GStreamer 1.28.5. L'audit racine reste sans critique."
+      deviations: []
+      remaining_blockers: []
+      verification_attempts: 2
+      stopped_because: null
+  - id: T026
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération packaging natif] Produire un bundle macOS AEC/GStreamer autonome qui inclut le plugin officiel webrtcdsp 1.28.5, réécrit les liens Homebrew et prouve l'initialisation depuis Raven.app."
+    inputs:
+      - "T023 diagnostic du bundle GStreamer incomplet"
+      - "GStreamer runtime officiel 1.28.5 et SHA-256 publié"
+      - "Addon raven-aec.node compilé avec GStreamer 1.28.5"
+    constraints:
+      - "Ne modifier que le bundler macOS, la destination electron-builder, la CI, le smoke AEC et la preuve de tranche 1."
+      - "Télécharger uniquement le runtime officiel GStreamer épinglé et vérifier son SHA-256 avant extraction."
+      - "Le paquet final ne doit contenir aucune dépendance absolue vers Homebrew ou /Library/Frameworks/GStreamer.framework."
+      - "Ne pas modifier le chemin Windows ni le contrat audio applicatif."
+    allowed_files:
+      - "scripts/bundle-gstreamer-mac.sh"
+      - "scripts/smoke-packaged-aec.mjs"
+      - "electron-builder.json5"
+      - ".github/workflows/ci.yml"
+      - "package.json"
+      - "docs/research/2026-08-02-tranche1-realtime-proof.md"
+    verify:
+      - "npm run prepare:macos-native"
+      - "npm run build:macos"
+      - "node scripts/smoke-packaged-aec.mjs"
+      - "npm run smoke:macos"
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+    stop_if:
+      - "Le runtime officiel et le runtime de compilation ont une incompatibilité ABI démontrée."
+      - "La correction exige un changement C++/CMake ou systemAudioNative.ts hors allowed_files."
+      - "Deux initialisations packagées identiques échouent sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      changed_files:
+        - scripts/bundle-gstreamer-mac.sh
+        - scripts/smoke-packaged-aec.mjs
+        - electron-builder.json5
+        - .github/workflows/ci.yml
+        - package.json
+        - docs/research/2026-08-02-tranche1-realtime-proof.md
+      commands:
+        - cmd: "npm run prepare:macos-native"
+          status: pass
+        - cmd: "npm run build:macos"
+          status: pass
+        - cmd: "npm run smoke:aec:packaged"
+          status: pass
+        - cmd: "npm run smoke:macos"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run (617 passed, 4 skipped)"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "cd src/native/aec && npm audit --audit-level=critical"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "Le bundler macOS épingle le runtime officiel GStreamer 1.28.5 et son SHA-256, récupère webrtcdsp et webrtc-audio-processing, collecte récursivement la fermeture dynamique de l'addon et des plugins, réécrit les IDs/RPATH, puis signe ad hoc avant electron-builder. Raven.app contient 5 plugins et 13 dylibs sans lien Homebrew, /usr/local ou Framework GStreamer. Le smoke exécute Raven en mode Node, charge réellement raven-aec.node et initialise webrtcdsp depuis les seules ressources packagées, sans DYLD_LIBRARY_PATH ni sortie audio."
+      deviations:
+        - "Le paquet local reste non signé Developer ID; electron-builder produit néanmoins le DMG arm64 et le smoke local, conformément au gate MVP non distribué."
+        - "La suite normale ignore volontairement le test Realtime réel; il demeure opt-in dans T023."
+      remaining_blockers: []
+      verification_attempts: 4
+      stopped_because: null
+  - id: T027
+    type: scout
+    assignee: Scout
+    status: done
+    reasoning_hint: medium
+    objective: "[Préparation sûre pendant attente BYOK] Cartographier en lecture seule l'écart entre le moteur produit actuel et la tranche 2 du blueprint, sans implémenter ni franchir T029."
+    inputs:
+      - "blueprint-copilote-reunion-temps-reel.md"
+      - "T022-T026 receipts"
+      - "src/main/services et surfaces renderer actuelles"
+    constraints:
+      - "Lecture seule; aucun fichier produit ne peut être modifié."
+      - "Ne pas autoriser T030, ne pas définir un package d'implémentation exécutable avant le gate T029."
+      - "Identifier les dépendances au chemin legacy Deepgram/Anthropic et les frontières OpenAI-only à retirer."
+      - "Relier chaque écart aux critères d'acceptation du blueprint avec des chemins et symboles précis."
+    expected_output:
+      - "Carte RecordingService/transcription/brief/KnowledgeProvider/coaching/CoachBoard"
+      - "Écarts et risques OpenAI-only"
+      - "Ordre de découpage provisoire à soumettre à T030 après T029"
+      - "Preuves manquantes qui interdisent encore l'implémentation"
+    allowed_files: []
+    verify:
+      - "git diff --check"
+    stop_if:
+      - "L'analyse nécessiterait une mutation de code ou de configuration."
+      - "Le périmètre dépend d'une décision produit absente du blueprint."
+    receipt:
+      result: done
+      summary: "La tranche 2 part d'une fondation AudioCore réelle mais pas encore d'un moteur produit. RecordingRoute écrit deux PCM et un manifest atomique, sans fsync, index chronologique, mix, conteneur, récupération, retour d'AudioAsset ni déclenchement post-meeting. Le seul TranscriptionService reste un WebSocket Deepgram live et SessionManager résume l'ancien transcript avec un provider Anthropic/OpenAI sélectionnable. Le RAG local est fonctionnel mais exposé par fonctions liées à modeId, sans contrat KnowledgeProvider ni filtres métier. Aucun MeetingBrief/IdentityProfile/BriefService n'existe. Le Shadow ne produit que ghost_reply avec un prompt fixe; coach_frame, function calling, rôle source et CoachBoardStore multi-cartes sont absents. L'overlay réutilise une liste legacy de réponses Claude et ne satisfait pas encore la réconciliation/expiration des cartes. Cette carte ne franchit pas T029 et prépare seulement l'audit T030 après le smoke réel."
+      evidence:
+        - "blueprint-copilote-reunion-temps-reel.md:174-183 définit RecordingService, BriefService, KnowledgeProvider, CoachBoardStore, OpenAIFileTranscription et PostMeetingProcessor."
+        - "blueprint-copilote-reunion-temps-reel.md:229-299 impose les quatre modes, un mix final, fsync/récupération et gpt-transcribe différé."
+        - "src/main/audio/recordingRoute.ts:24-35,69-145 écrit seulement microphone.pcm, system.pcm et manifest.json; aucun AudioAsset ni job n'est retourné."
+        - "src/main/audio/recordingRoute.ts:45-48 annonce explicitement que fsync, récupération, mix et conteneurs sont différés à T031."
+        - "src/main/audioManager.ts:40-72 crée des meetingId indépendants de SessionManager et ne reçoit aucun callback de finalisation Recording."
+        - "src/main/transcriptionService.ts demeure un transcripteur live Deepgram; aucune occurrence gpt-transcribe ou OpenAIFileTranscription n'existe dans src."
+        - "src/main/services/sessionManager.ts:174-251 termine l'ancienne session, dérive un transcript live puis lance immédiatement generateSessionSummary."
+        - "src/main/services/summaryService.ts:74-88 passe par providerFactory, dont src/main/services/ai/providerFactory.ts:21-30 et 64-97 autorise Anthropic ou OpenAI."
+        - "src/main/services/ragService.ts expose uploadContextFile/retrieveRelevantChunks liés à modeId, sans interface KnowledgeProvider, provenance structurée ni filtres réunion/projet/participant."
+        - "src/main/realtime/shadowSession.ts:14-54 utilise un prompt fixe sans brief ni IdentityProfile."
+        - "src/main/realtime/shadowOrchestrator.ts:45-172 ne lance que ghost_reply; la lane coach_frame déclarée dans les types n'est jamais créée ni traitée."
+        - "src/main/realtime/openAIRealtimeClient.ts:193-211 crée une réponse texte OOB mais n'accepte aucun outil ni tool_choice pour publish_coach_frame."
+        - "src/renderer/src/components/overlay/OverlayWindow.tsx:27-34,217-238 affiche ghost_reply comme ResponseCard legacy; aucune priorité, type CoachCard, TTL, pin, ignore ou suppression par id."
+        - "src/main/services/database.ts:640-665 supprime la ligne Session mais pas le répertoire recordings/<meetingId>, ce qui ne prouve pas AC-14."
+        - "src/main/index.ts:1010-1195 conserve un test live AssemblyAI/Deepgram et providerFactory/validators conservent les fournisseurs alternatifs hors du chemin AudioCore."
+      facts:
+        - "Recording 2A doit d'abord formaliser AudioAsset/manifest v2, index temporel, fsync borné, mix/containers finalisés, scanner de manifests interrompus et suppression physique."
+        - "La transcription 2A doit être exclusivement fichier OpenAI gpt-transcribe, séparer micro/système puis réconcilier par timestamps; aucune transcription live ne doit revenir dans AudioCore."
+        - "Le meetingId AudioCore et l'id Session/artefacts doivent avoir un contrat de liaison explicite avant PostMeetingProcessor."
+        - "Le moteur 2B doit introduire MeetingBrief et IdentityProfile versionnés, puis compiler un prompt généraliste sans branche vente/entretien/projet."
+        - "KnowledgeProvider doit envelopper le RAG local existant au lieu de recopier sa recherche dans ShadowOrchestrator; SuperMemory reste un futur adaptateur."
+        - "Coach 2B doit ajouter la lane coach_frame avec publish_coach_frame forcé, un validateur de frame, CoachBoardStore par id/priorité/TTL et une UI multi-cartes."
+        - "La source micro/system/overlap calculée par AudioCore n'est pas encore transportée jusqu'aux instructions de réponse OOB."
+        - "Les surfaces legacy Claude/Deepgram sont un risque AC-21/AC-27 et devront être retirées du MVP ou prouvées inaccessibles, sans fallback silencieux."
+      provisional_order:
+        - "T031-A: durcir RecordingRoute en RecordingService et produire des AudioAsset récupérables, avec tests panne réseau/crash et quatre modes."
+        - "T031-B: OpenAIFileTranscription + réconciliation + PostMeetingProcessor déclenché seulement après finalisation Recording."
+        - "T032-A: MeetingBrief/IdentityProfile/BriefService et KnowledgeProvider local typé, injectés à ShadowSession."
+        - "T032-B: source probable + lane coach_frame/function calling + CoachBoardStore/UI + scénarios généralistes multi-brief."
+        - "Avant T039: supprimer ou isoler les chemins providers alternatifs et prouver effacement complet des artefacts."
+      contradictions:
+        - "Le résumé actuel dépend d'un transcript live préexistant alors que la cible déclenche gpt-transcribe sur les fichiers finalisés."
+        - "Le providerFactory conserve Anthropic comme défaut et le chemin Pro est explicitement Claude-only, contraire au MVP OpenAI-only si ces surfaces restent atteignables."
+        - "La carte Shadow actuelle est une réponse simple; AC-04/05/16 exigent plusieurs cartes réconciliables avec streaming principal avant frame complète."
+        - "La suppression de Session ne couvre pas les pistes Recording, donc la promesse d'effacement complet est fausse en l'état."
+      missing_evidence:
+        - "T029 doit encore recevoir une trace expurgée réelle gpt-realtime-2.1 avant toute autorisation d'implémenter T031/T032."
+        - "La politique exacte de rétention peut utiliser les choix déjà décrits par le blueprint, mais T030 doit fixer les valeurs par défaut et les chemins de démonstration."
+        - "Aucun test actuel ne prouve gpt-transcribe, mix récupérable, CoachFrame réelle, brief différentiel ou effacement physique."
+      commands:
+        - "rg/nl/sed sur le blueprint, src/main/audio, src/main/realtime, services, preload et overlay"
+        - "git diff --check"
+      note_needed: false
+  - id: T028
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération permissions macOS] Faire déclencher la demande ScreenCaptureKit par Raven, rendre le bundle local identifiable/signé ad hoc et guider une relance sans réinitialiser TCC ni exposer la clé BYOK."
+    inputs:
+      - "Capture utilisateur du 2026-08-02 : Raven absent de Confidentialité et sécurité > Enregistrement de l’écran et des sons du système."
+      - "Diagnostic T023 : le bouton onboarding ouvre seulement Réglages Système; aucune API de capture n’est appelée."
+      - "Documentation officielle Electron desktopCapturer, Electron Builder ad-hoc signing et Apple ScreenCaptureKit."
+    constraints:
+      - "Ne jamais lire, afficher, copier ni réécrire la clé OpenAI."
+      - "Ne jamais exécuter tccutil reset; préserver toutes les autorisations existantes."
+      - "Le probe d’autorisation ne doit ni persister ni transmettre de contenu écran/audio."
+      - "Rester macOS-only pour ce flux MVP et conserver l’identité com.laxcorpresearch.raven."
+      - "Signer ad hoc le bundle local complet en l’absence de certificat Apple, sans prétendre à une signature Developer ID ni à la notarisation."
+    allowed_files:
+      - "electron-builder.json5"
+      - "build/entitlements.raven.mac.plist"
+      - "src/main/permissions.ts"
+      - "src/main/__tests__/permissions.test.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/renderer/src/components/Onboarding.tsx"
+      - "docs/research/2026-08-02-tranche1-realtime-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/permissions.test.ts"
+      - "npm run lint"
+      - "npm run build:macos"
+      - "codesign --verify --deep --strict release/0.1.0/mac-arm64/Raven.app"
+      - "plutil -extract NSScreenCaptureUsageDescription raw release/0.1.0/mac-arm64/Raven.app/Contents/Info.plist"
+      - "npm run smoke:macos"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+    stop_if:
+      - "La correction exige de réinitialiser TCC ou une autre autorisation utilisateur existante."
+      - "La correction exige l’accès à la clé OpenAI ou à un secret Apple."
+      - "Le bundle ne peut pas démarrer après deux stratégies de signature distinctes et testables."
+      - "Un fichier produit hors allowed_files devient nécessaire."
+    receipt:
+      result: done
+      changed_files:
+        - electron-builder.json5
+        - build/entitlements.raven.mac.plist
+        - src/main/permissions.ts
+        - src/main/__tests__/permissions.test.ts
+        - src/preload/index.ts
+        - src/renderer/src/types/global.d.ts
+        - src/renderer/src/components/Onboarding.tsx
+        - docs/research/2026-08-02-tranche1-realtime-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/permissions.test.ts (36 tests)"
+          status: pass
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run build:macos"
+          status: pass
+        - cmd: "codesign --verify --deep --strict release/0.1.0/mac-arm64/Raven.app"
+          status: pass
+        - cmd: "plutil -extract NSScreenCaptureUsageDescription raw release/0.1.0/mac-arm64/Raven.app/Contents/Info.plist"
+          status: pass
+        - cmd: "npm run smoke:macos"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run (623 passed, 4 skipped)"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "Raven déclenche maintenant ScreenCaptureKit avec une sonde 1×1 immédiatement jetée avant d’ouvrir Réglages Système. Le bundle local est signé ad hoc comme com.laxcorpresearch.raven avec Hardened Runtime, entitlements et descriptions d’usage. L’onboarding reprend à l’étape 3 après relance sans redemander la clé. La build ouverte affiche réellement Enregistrement de l’écran — Accordé; le blocage TCC initial est levé."
+      deviations:
+        - "La signature est ad hoc pour le MVP local; aucune signature Developer ID ni notarisation n’est revendiquée."
+      remaining_blockers: []
+      verification_attempts: 3
+      stopped_because: null
+  - id: T033
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: medium
+    objective: "[Récupération build T028] Rendre la détection des LC_RPATH universels fiable sous set -o pipefail afin que le bundler GStreamer n’ajoute jamais un RPATH déjà présent."
+    inputs:
+      - "Deux échecs npm run build:macos sur un bundle existant puis un cache propre."
+      - "otool prouve @loader_path/../lib sur les tranches x86_64 et arm64 de libgstwebrtcdsp.dylib."
+    constraints:
+      - "Modifier uniquement le bundler GStreamer macOS."
+      - "Conserver la vérification des liens absolus et la signature ad hoc des artefacts natifs."
+      - "Ne pas masquer les erreurs install_name_tool réelles."
+    allowed_files:
+      - "scripts/bundle-gstreamer-mac.sh"
+    verify:
+      - "bash scripts/bundle-gstreamer-mac.sh"
+      - "npm run build:macos"
+      - "git diff --check"
+    stop_if:
+      - "La correction exige un fichier hors allowed_files."
+      - "Le même échec se reproduit deux fois avec un cache propre et sans nouvelle hypothèse."
+    receipt:
+      result: done
+      changed_files:
+        - scripts/bundle-gstreamer-mac.sh
+      commands:
+        - cmd: "bash scripts/bundle-gstreamer-mac.sh"
+          status: pass
+        - cmd: "npm run build:macos"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "Le bundler consomme désormais entièrement les sorties otool avant de décider, au lieu d’utiliser grep -q sous pipefail. Il détecte correctement les LC_RPATH des deux architectures, n’ajoute plus de doublon et ne peut plus manquer silencieusement un lien absolu interdit pour la même raison. Le bundle natif et le DMG macOS se reconstruisent avec succès."
+      deviations: []
+      remaining_blockers: []
+      verification_attempts: 1
+      stopped_because: null
+  - id: T034
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Récupération gate tranche 1] Faire reconnaître le Microphone par la build Raven courante, terminer l’onboarding packagé et documenter la limite des signatures ad hoc sans réinitialiser TCC hors consentement explicite."
+    inputs:
+      - "T029 gate not_complete."
+      - "Retour utilisateur : Raven est activé dans Réglages > Micro mais l’onboarding affiche Autoriser."
+      - "Diagnostic : la build courante est ad hoc avec une designated requirement limitée au cdhash; le Trousseau project-raven a demandé une nouvelle autorisation après rebuild."
+    constraints:
+      - "Ne jamais lire, afficher ou demander un secret; le mot de passe macOS reste saisi uniquement dans SecurityAgent par l’utilisateur."
+      - "Ne pas exécuter tccutil reset sans la réponse explicite : réinitialise uniquement le micro Raven."
+      - "Ne pas réinitialiser les autorisations d’une autre application ni le service ScreenCapture."
+      - "Ne pas créer une designated requirement faible ou falsifiable pour contourner TCC."
+      - "Ne pas prétendre à une signature Developer ID absente."
+    allowed_files:
+      - "package.json"
+      - "electron-builder.json5"
+      - "build/entitlements.raven.mac.plist"
+      - "src/main/permissions.ts"
+      - "src/main/__tests__/permissions.test.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/renderer/src/components/Onboarding.tsx"
+      - "docs/research/2026-08-02-tranche1-realtime-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/permissions.test.ts"
+      - "codesign --verify --deep --strict release/0.1.0/mac-arm64/Raven.app"
+      - "npm run smoke:macos"
+      - "npm run test:realtime:live"
+      - "Contrôle visuel expurgé : Microphone et Enregistrement de l’écran affichent Accordé, puis onboarding atteint l’étape 4."
+      - "git diff --check"
+    stop_if:
+      - "La seule récupération restante est un tccutil reset sans approbation explicite de l’utilisateur."
+      - "Une clé API, un mot de passe ou une identité Apple devrait être exposé à Codex."
+      - "Le correctif exigerait une exigence de signature locale contournable par une autre application."
+      - "Deux relances de la même build échouent sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      summary: "La build Raven packagée courante reconnaît désormais le Microphone et ScreenCapture. Après réinitialisation ciblée de la seule entrée Microphone par l’utilisateur, la même build a été relancée, la demande macOS a été acceptée et l’onboarding a atteint puis quitté l’étape 4. Une sonde IPC expurgée exécutée dans le renderer packagé a confirmé microphone=granted, screen=granted et accessibility=granted. La limite de la signature ad hoc liée au CDHash et la future nécessité d’une identité Apple stable sont documentées sans créer de designated requirement faible."
+      changed_files:
+        - docs/research/2026-08-02-tranche1-realtime-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/permissions.test.ts"
+          status: pass
+        - cmd: "codesign --verify --deep --strict release/0.1.0/mac-arm64/Raven.app"
+          status: pass
+        - cmd: "npm run smoke:macos"
+          status: pass
+        - cmd: "npm run test:realtime:live"
+          status: pass
+        - cmd: "Renderer packagé: window.raven.permissionsGetStatus()"
+          status: pass
+        - cmd: "Contrôle visuel expurgé"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      deviations:
+        - "La signature locale reste ad hoc car aucune identité Apple Development ou Developer ID n’est installée; la stabilité TCC entre rebuilds est donc explicitement reportée à la tranche de distribution."
+        - "La réinitialisation TCC ciblée a été exécutée par l’utilisateur lui-même; Codex n’a réinitialisé aucune autorisation."
+      remaining_blockers: []
+      verification_attempts: 1
+      stopped_because: null
+  - id: T029
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: xhigh
+    objective: "[Gate tranche 1] Auditer Audio/Realtime avec preuves mock et réelles, puis autoriser ou refuser le moteur produit."
+    inputs:
+      - "T020-T023 receipts"
+      - "Diff courant et suites complètes"
+      - "Résultats des quatre combinaisons Enregistrer/Shadow"
+      - "Trace expurgée du smoke test gpt-realtime-2.1"
+    constraints:
+      - "Lecture seule."
+      - "Refuser sans preuve de l'indépendance des deux boutons, du texte-only, du resampling et de l'isolation des réponses hors conversation."
+      - "Refuser si Shadow implique une persistance audio."
+    expected_output:
+      - "complete | not_complete pour la tranche 1"
+      - "Correspondance avec les AC du blueprint"
+      - "Risques résiduels"
+      - "Tâche de récupération ou autorisation d'activer T030"
+    receipt:
+      result: done
+      decision: complete
+      full_outcome_complete: false
+      rationale: "La tranche 1 Audio/Realtime satisfait désormais le contrat technique et le parcours packagé. Les deux consentements Enregistrer et Shadow restent indépendants, la capture native est unique, Recording persiste uniquement les pistes locales prévues, Shadow ne persiste aucun audio, le rééchantillonnage 16 vers 24 kHz et les réponses OOB conversation:none sont vérifiés. Le smoke réel gpt-realtime-2.1 produit du texte sans événement audio ni erreur de protocole. La récupération T034 confirme dans la build packagée microphone=granted et screen=granted, l’étape 4 atteinte et l’onboarding terminé."
+      evidence:
+        - "Suite permissions ciblée : 36 tests verts; TypeScript strict et codesign deep strict verts."
+        - "Suite complète antérieure : 623 tests verts, 4 ignorés; matrice 00/10/01/11 verte."
+        - "Walkthrough natif réel : trames micro et système reçues, octets détruits, aucun artefact audio créé."
+        - "Smoke packagé macOS vert."
+        - "Smoke API réel final : gpt-realtime-2.1 completed, firstTextDeltaMs=1810, textChars=104, audioOutputEvents=0, audioChunksDropped=0, protocolErrors=0."
+        - "Sonde IPC expurgée dans le renderer packagé : microphone=granted, screen=granted, accessibility=granted."
+        - "Contrôle visuel : étape 4 atteinte puis onboarding terminé."
+      residual_risks:
+        - "La signature ad hoc reste liée au CDHash et peut exiger de nouvelles autorisations après un rebuild; cette limite est documentée et doit être supprimée par une identité Apple stable avant distribution."
+        - "Le warning non bloquant de mise à jour automatique sans version GitHub publiée reste hors du périmètre tranche 1."
+      missing_evidence: []
+      authorized_next_task: T030
+      required_board_updates:
+        - "Marquer T029 complete."
+        - "Activer T030 pour définir les packages cohérents de la tranche 2."
+  - id: T030
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 2 — Moteur produit] Définir les packages cohérents pour RecordingService/transcription puis brief, KnowledgeProvider, coaching et CoachBoard."
+    inputs:
+      - "T029 receipt"
+      - "Blueprint WP3-WP5"
+      - "Architecture réellement livrée en tranche 1"
+    constraints:
+      - "Lecture seule."
+      - "Maintenir un moteur généraliste; aucune logique verticale dédiée."
+      - "SuperMemory reste derrière KnowledgeProvider et hors premier chemin critique."
+      - "Préserver le fonctionnement Recording hors ligne."
+    expected_output:
+      - "Deux Worker packages maximaux et séquencés"
+      - "allowed_files, verify et stop_if pour T031 et T032"
+      - "Critères de démonstration de tranche"
+    receipt:
+      result: done
+      decision: complete
+      full_outcome_complete: false
+      rationale: "La tranche 2 est découpée en deux packages séquencés et cohérents. T031 ferme d'abord la frontière Recording et produit des AudioAsset récupérables ainsi qu'une transcription fichier gpt-transcribe réessayable, sans dépendance au Shadow. T032 consomme ensuite ces fondations sans les recoupler et livre l'adaptation généraliste par brief/KnowledgeProvider ainsi que les deux lanes OOB et le CoachBoard. La limite OpenAI de 25 Mo est traitée par chunks WAV locaux horodatés; gpt-transcribe reste le modèle unique et la chronologie provient de l'index local car les timestamps mot/segment ne font pas partie de son contrat recommandé."
+      worker_packages:
+        - task_id: T031
+          objective: "Remplacer la route PCM minimale par un RecordingService crash-safe qui conserve pistes micro/système, index temporel, mix WAV, manifest atomique/fsync et récupération, puis déclenche uniquement après finalisation une transcription de fichiers gpt-transcribe par chunks bornés et un transcript réconcilié réessayable."
+          depends_on: ""
+          demo: "Les quatre modes restent conformes; un enregistrement réel produit deux sources, un mix et un manifest récupérables; une panne OpenAI laisse l'audio intact; Shadow-only ne produit ni audio ni transcript; un smoke réel gpt-transcribe passe sans exposer la clé."
+          default_retention: "Les sources et artefacts finalisés restent locaux jusqu'à suppression manuelle. Les chunks temporaires d'upload sont supprimés après chaque tentative. Un échec réseau conserve un job réessayable et ne supprime jamais les sources."
+        - task_id: T032
+          objective: "Ajouter MeetingBrief/IdentityProfile versionnés, BriefService, KnowledgeProvider local et état compact, puis la lane coach_frame par publish_coach_frame forcé, la réconciliation CoachBoard par id/priorité/TTL et une UI multi-cartes généraliste."
+          depends_on: T031
+          demo: "Trois briefs de test vente/entretien/projet modifient le même moteur sans branche verticale; sur API réelle ghost_reply commence avant coach_frame; SAY_NOW, ASK et WATCH coexistent et peuvent être mises à jour ou expirées; toutes les générations restent conversation:none et texte-only."
+      evidence:
+        - "Le scout T027 localise les écarts exacts : route PCM v1 sans fsync/mix/récupération, Deepgram live legacy, RAG sans KnowledgeProvider, prompt Shadow fixe et overlay mono-carte."
+        - "Le blueprint WP3-WP5 impose Recording indépendant, brief généraliste, LocalRagProvider, function calling coach_frame et CoachBoard multi-cartes."
+        - "La documentation OpenAI actuelle recommande gpt-transcribe pour un fichier terminé, accepte WAV et limite chaque fichier à 25 Mo."
+        - "La documentation OpenAI réserve les timestamp_granularities à whisper-1; T031 conserve donc gpt-transcribe et utilise les timestamps locaux des chunks pour la réconciliation."
+      residual_risks:
+        - "La qualité de réconciliation sera bornée au chunk local avec gpt-transcribe; aucune précision mot-à-mot ne sera prétendue."
+        - "La lane coach_frame réelle peut augmenter latence et rate limits; elle doit rester parallèle et ne jamais bloquer ghost_reply."
+        - "Les chemins legacy Deepgram/Anthropic hors AudioCore devront être isolés ou rendus inaccessibles avant le gate T039."
+      missing_evidence:
+        - "Smoke réel gpt-transcribe sur un AudioAsset finalisé."
+        - "Function calling publish_coach_frame réel et ordre ghost_reply avant frame."
+        - "Démonstration intégrée multi-brief et suppression physique des artefacts."
+      authorized_next_task: T031
+      required_board_updates:
+        - "Renseigner les allowed_files, verify et stop_if exacts de T031 et T032."
+        - "Activer T031; garder T032 séquencé derrière son reçu."
+  - id: T031
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: medium
+    objective: "[Tranche 2A] Livrer RecordingService crash-safe, chronologie/mix explicites et transcription post-réunion sans dépendance au Shadow."
+    inputs:
+      - "T030 receipt et premier worker_package"
+      - "Blueprint WP3"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "Aucun audio ou transcript n'est créé si Enregistrer est resté désactivé."
+      - "L'enregistrement survit aux erreurs OpenAI et réseau."
+      - "Préserver les pistes source et la chronologie avant le mix."
+      - "Utiliser exclusivement la transcription de fichiers OpenAI gpt-transcribe; aucune transcription live ni provider alternatif."
+      - "Conserver localement les sources jusqu'à suppression manuelle; supprimer les chunks temporaires après tentative et rendre les échecs de transcription réessayables."
+    allowed_files:
+      - "package.json"
+      - "src/main/audio/types.ts"
+      - "src/main/audio/recordingRoute.ts"
+      - "src/main/audio/recordingService.ts"
+      - "src/main/audio/wavWriter.ts"
+      - "src/main/audio/recordingRecovery.ts"
+      - "src/main/audioManager.ts"
+      - "src/main/postmeeting/types.ts"
+      - "src/main/postmeeting/openAIFileTranscription.ts"
+      - "src/main/postmeeting/transcriptReconciler.ts"
+      - "src/main/postmeeting/postMeetingProcessor.ts"
+      - "src/main/index.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/main/__tests__/recordingRoute.test.ts"
+      - "src/main/__tests__/recordingService.test.ts"
+      - "src/main/__tests__/recordingRecovery.test.ts"
+      - "src/main/__tests__/openAIFileTranscription.test.ts"
+      - "src/main/__tests__/postMeetingProcessor.test.ts"
+      - "src/main/__tests__/audioManager.test.ts"
+      - "src/main/__tests__/audioModeMatrix.test.ts"
+      - "src/main/__tests__/openAITranscriptionLive.test.ts"
+      - "scripts/smoke-openai-transcription.mjs"
+      - "docs/research/2026-08-02-tranche2-engine-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/recordingRoute.test.ts src/main/__tests__/recordingService.test.ts src/main/__tests__/recordingRecovery.test.ts src/main/__tests__/openAIFileTranscription.test.ts src/main/__tests__/postMeetingProcessor.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/audioModeMatrix.test.ts"
+      - "npm test"
+      - "npm run lint"
+      - "npm run test:transcription:live"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+      - "Démonstration locale : pistes micro/système, mix WAV, manifest/index récupérables; panne OpenAI n'altère pas l'audio; Shadow-only ne crée aucun artefact."
+    stop_if:
+      - "Un fichier à envoyer dépasse 25 Mo et ne peut pas être découpé localement sans perdre l'index temporel."
+      - "Le correctif exigerait whisper-1, un provider non OpenAI ou une transcription live."
+      - "Des fichiers hors allowed_files sont nécessaires."
+      - "Deux échecs identiques sans nouvelle hypothèse testable."
+      - "Une opération exige un mot de passe administrateur ou une modification globale de macOS."
+    receipt:
+      result: done
+      summary: "T031 livre un RecordingService réseau-indépendant avec manifest v2 atomique, fsync borné, index JSONL par AudioFrame, pistes micro/système alignées, mix WAV, SHA-256 et récupération après crash. La finalisation persiste un job post-réunion avant le réseau; gpt-transcribe traite ensuite des chunks WAV sous 25 Mo avec offsets locaux, produit un transcript réconcilié et conserve un état réessayable sans supprimer les sources en cas d’échec. Shadow-only ne démarre jamais la route Recording. Le smoke réel gpt-transcribe est vert et n’expose aucun secret."
+      changed_files:
+        - package.json
+        - src/main/audio/recordingRoute.ts
+        - src/main/audio/recordingService.ts
+        - src/main/audio/recordingRecovery.ts
+        - src/main/audio/wavWriter.ts
+        - src/main/audioManager.ts
+        - src/main/postmeeting/types.ts
+        - src/main/postmeeting/openAIFileTranscription.ts
+        - src/main/postmeeting/transcriptReconciler.ts
+        - src/main/postmeeting/postMeetingProcessor.ts
+        - src/main/index.ts
+        - src/preload/index.ts
+        - src/renderer/src/types/global.d.ts
+        - src/main/__tests__/recordingRoute.test.ts
+        - src/main/__tests__/recordingService.test.ts
+        - src/main/__tests__/recordingRecovery.test.ts
+        - src/main/__tests__/openAIFileTranscription.test.ts
+        - src/main/__tests__/postMeetingProcessor.test.ts
+        - src/main/__tests__/audioManager.test.ts
+        - src/main/__tests__/openAITranscriptionLive.test.ts
+        - scripts/smoke-openai-transcription.mjs
+        - docs/research/2026-08-02-tranche2-engine-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "T031 targeted Vitest suite"
+          status: pass
+        - cmd: "npm test"
+          status: pass
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run test:transcription:live"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "npx vite build"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      evidence:
+        - "35 tests ciblés T031 verts."
+        - "Suite complète : 634 tests verts, 5 ignorés."
+        - "Trace réelle expurgée : model=gpt-transcribe status=completed textChars=86 languages=1 audioBytes=179372."
+        - "Les tests de chaos conservent les WAV sources et un job retryable_error après échec API."
+        - "Le scanner répare une queue d’index/PCM incomplète puis produit des assets recovered."
+        - "La matrice AudioCore garde Shadow-only sans démarrage Recording."
+      deviations:
+        - "gpt-transcribe ne fournit pas les timestamp_granularities recommandés; la réconciliation est donc explicitement bornée aux chunks et aux offsets dérivés de l’index local, sans fallback whisper-1."
+        - "Raven.app n’a pas été reconstruit afin de ne pas changer son CDHash ad hoc et invalider TCC pendant l’absence de l’utilisateur; renderer/main/preload ont été construits avec Vite."
+      remaining_blockers: []
+      verification_attempts: 2
+      stopped_because: null
+  - id: T032
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 2B] Livrer brief généraliste, KnowledgeProvider local, moteur de coaching hors conversation et CoachBoard utilisable."
+    inputs:
+      - "T030 receipt et second worker_package"
+      - "T031 receipt"
+      - "Blueprint WP4-WP5"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "L'adaptation aux réunions provient uniquement du brief et des connaissances."
+      - "Les suggestions ne contaminent jamais la conversation audio Realtime."
+      - "Le CoachBoard doit rester lisible et non intrusif pendant une réunion."
+      - "SuperMemory reste un adaptateur futur derrière KnowledgeProvider; seul LocalRagProvider est dans le chemin MVP."
+      - "Les scénarios vente, entretien et projet sont des fixtures de validation, jamais des branches produit."
+    allowed_files:
+      - "package.json"
+      - "src/main/meeting/types.ts"
+      - "src/main/meeting/briefService.ts"
+      - "src/main/meeting/meetingStateStore.ts"
+      - "src/main/knowledge/types.ts"
+      - "src/main/knowledge/localRagProvider.ts"
+      - "src/main/services/ragService.ts"
+      - "src/main/realtime/coachTypes.ts"
+      - "src/main/realtime/coachBoardStore.ts"
+      - "src/main/realtime/openAIRealtimeClient.ts"
+      - "src/main/realtime/shadowOrchestrator.ts"
+      - "src/main/realtime/shadowSession.ts"
+      - "src/main/audioManager.ts"
+      - "src/main/index.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/renderer/src/components/dashboard/Dashboard.tsx"
+      - "src/renderer/src/components/dashboard/BriefEditor.tsx"
+      - "src/renderer/src/components/overlay/OverlayWindow.tsx"
+      - "src/renderer/src/components/overlay/CoachBoard.tsx"
+      - "src/renderer/src/components/overlay/CoachCard.tsx"
+      - "src/main/__tests__/briefService.test.ts"
+      - "src/main/__tests__/knowledgeProvider.test.ts"
+      - "src/main/__tests__/ragService.test.ts"
+      - "src/main/__tests__/coachBoardStore.test.ts"
+      - "src/main/__tests__/openAIRealtimeClient.test.ts"
+      - "src/main/__tests__/shadowOrchestrator.test.ts"
+      - "src/main/__tests__/audioManager.test.ts"
+      - "src/main/__tests__/integration/generalistBriefScenarios.test.ts"
+      - "src/main/__tests__/openAIRealtimeCoachLive.test.ts"
+      - "scripts/smoke-openai-coach.mjs"
+      - "docs/research/2026-08-02-tranche2-engine-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/briefService.test.ts src/main/__tests__/knowledgeProvider.test.ts src/main/__tests__/ragService.test.ts src/main/__tests__/coachBoardStore.test.ts src/main/__tests__/openAIRealtimeClient.test.ts src/main/__tests__/shadowOrchestrator.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/integration/generalistBriefScenarios.test.ts"
+      - "npm test"
+      - "npm run lint"
+      - "npm run test:realtime:coach-live"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+      - "Démonstration intégrée : même moteur avec briefs vente/entretien/projet; ghost_reply commence avant coach_frame; cartes SAY_NOW/ASK/WATCH coexistent, se mettent à jour par id et expirent sans polluer la conversation Realtime."
+    stop_if:
+      - "Une décision UX structurante absente du blueprint empêche un comportement sûr."
+      - "Le function calling réel ne permet pas de prouver publish_coach_frame hors bande avec conversation none."
+      - "Des fichiers hors allowed_files sont nécessaires."
+      - "Deux échecs identiques sans nouvelle hypothèse testable."
+      - "Une opération exige un mot de passe administrateur ou une modification globale de macOS."
+    receipt:
+      result: done
+      harness: codex
+      changed_files:
+        - package.json
+        - src/main/meeting/types.ts
+        - src/main/meeting/briefService.ts
+        - src/main/meeting/meetingStateStore.ts
+        - src/main/knowledge/types.ts
+        - src/main/knowledge/localRagProvider.ts
+        - src/main/realtime/coachTypes.ts
+        - src/main/realtime/coachBoardStore.ts
+        - src/main/realtime/openAIRealtimeClient.ts
+        - src/main/realtime/shadowOrchestrator.ts
+        - src/main/realtime/shadowSession.ts
+        - src/main/audioManager.ts
+        - src/preload/index.ts
+        - src/renderer/src/types/global.d.ts
+        - src/renderer/src/components/dashboard/Dashboard.tsx
+        - src/renderer/src/components/dashboard/BriefEditor.tsx
+        - src/renderer/src/components/overlay/OverlayWindow.tsx
+        - src/renderer/src/components/overlay/CoachBoard.tsx
+        - src/renderer/src/components/overlay/CoachCard.tsx
+        - src/main/__tests__/briefService.test.ts
+        - src/main/__tests__/knowledgeProvider.test.ts
+        - src/main/__tests__/coachBoardStore.test.ts
+        - src/main/__tests__/openAIRealtimeClient.test.ts
+        - src/main/__tests__/shadowOrchestrator.test.ts
+        - src/main/__tests__/integration/generalistBriefScenarios.test.ts
+        - src/main/__tests__/openAIRealtimeCoachLive.test.ts
+        - scripts/smoke-openai-coach.mjs
+        - docs/research/2026-08-02-tranche2-engine-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/briefService.test.ts src/main/__tests__/knowledgeProvider.test.ts src/main/__tests__/ragService.test.ts src/main/__tests__/coachBoardStore.test.ts src/main/__tests__/openAIRealtimeClient.test.ts src/main/__tests__/shadowOrchestrator.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/integration/generalistBriefScenarios.test.ts"
+          status: pass
+        - cmd: "npm test"
+          status: pass
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run test:realtime:coach-live"
+          status: pass
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+        - cmd: "git diff --check"
+          status: pass
+      summary: "MeetingBrief/IdentityProfile v1, atomic BriefService, compact meeting state, LocalRagProvider boundary, concurrent ghost_reply and publish_coach_frame OOB lanes, correlated CoachBoard reconciliation and generalist editor/overlay are delivered. Sales/interview/project fixtures exercise one engine. Real gpt-realtime-2.1 proof passed with ghostBeforeCoach=true, three coach cards and zero protocol errors. The bounded synthetic fixture uses explicit input_audio_buffer.commit; production continuous audio retains semantic VAD."
+  - id: T039
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: high
+    objective: "[Gate tranche 2] Auditer l'enregistrement/transcription et le moteur de coaching généraliste par tests et démonstration intégrée."
+    inputs:
+      - "T030-T032 receipts"
+      - "Suites automatisées et walkthrough intégré"
+      - "Diff courant"
+    constraints:
+      - "Lecture seule."
+      - "Refuser si le produit dépend d'un cas d'usage vertical ou si Recording dépend du réseau."
+      - "Refuser sans preuve qu'aucun artefact post-réunion n'est produit lorsque Recording est off."
+    expected_output:
+      - "complete | not_complete pour la tranche 2"
+      - "Preuves par invariant"
+      - "Tâche de récupération ou autorisation d'activer T040"
+    receipt:
+      result: done
+      harness: codex
+      decision: complete
+      full_outcome_complete: false
+      rationale: "Tranche 2 is complete. RecordingService has no network dependency and PostMeetingProcessor is invoked only from finalized local recordings. The 00/01 audio matrix proves no capture/artifact with both routes off and no recording artifact for Shadow-only. Brief fixtures drive one generic compiler without vertical branches. Both Realtime lanes use conversation:none, correlated generations, text-only output and forced publish_coach_frame. Real gpt-realtime-2.1 and gpt-transcribe proofs are green; current full suite, TypeScript, lint, critical audit and diff checks pass."
+      evidence:
+        - docs/research/2026-08-02-tranche2-engine-proof.md
+        - src/main/audio/recordingService.ts
+        - src/main/audioManager.ts
+        - src/main/__tests__/audioModeMatrix.test.ts
+        - src/main/__tests__/integration/generalistBriefScenarios.test.ts
+        - src/main/realtime/openAIRealtimeClient.ts
+        - src/main/realtime/shadowOrchestrator.ts
+        - "[transcription-live-proof] model=gpt-transcribe status=completed"
+        - "[realtime-coach-live-proof] model=gpt-realtime-2.1 ghostBeforeCoach=true ghostChars=183 cards=3 protocolErrors=0"
+        - "npm test: 646 passed, 6 skipped"
+        - "T030-T032 receipts"
+      blocked_tasks: []
+      missing_evidence: []
+      required_board_updates:
+        - "Activate T040 to define the finalization work packages."
+  - id: T040
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 3 — Finalisation] Définir le dernier package vertical : livrables post-réunion, confidentialité, endurance et distribution macOS."
+    inputs:
+      - "T039 receipt"
+      - "Blueprint WP6-WP7"
+      - "État réel de l'application et risques résiduels"
+    constraints:
+      - "Lecture seule."
+      - "Distinguer packaging local démontrable de signature/notarisation nécessitant des identifiants Apple."
+      - "Inclure récupération après crash, reconnexion, rétention et effacement."
+    expected_output:
+      - "Worker packages T041 et T042 avec allowed_files, verify et stop_if"
+      - "Plan de test endurance/confidentialité"
+      - "Critères de release candidate"
+    receipt:
+      result: done
+      harness: codex
+      decision: complete
+      full_outcome_complete: false
+      rationale: "The final tranche is split into two sequential, bounded packages because both touch AudioManager. T041 delivers an atomic, retryable OpenAI-only post-meeting pack plus visible retention, export and exact deletion controls. T042 then adds bounded Realtime rotation/reconnection, accelerated endurance evidence and an ad-hoc macOS package smoke. The plan preserves independent Recording/Shadow consent, forbids hidden artifacts and provider fallbacks, keeps SuperMemory outside the MVP, and distinguishes a locally demonstrable DMG from Developer ID signing or notarization, which require external Apple credentials."
+      evidence:
+        - docs/goals/superrecordcheat-macos-mvp/notes/T040-finalization-packages.md
+        - "blueprint-copilote-reunion-temps-reel.md WP6-WP7 and AC-20 through AC-28"
+        - "T039 receipt"
+        - src/main/postmeeting/postMeetingProcessor.ts
+        - src/main/audioManager.ts
+        - src/renderer/src/components/dashboard/SessionDetail.tsx
+        - electron-builder.json5
+        - scripts/smoke-macos-app.mjs
+      blocked_tasks: []
+      missing_evidence: []
+      required_board_updates:
+        - "Activate T041 with the exact allowed_files, verify and stop_if recorded in the board and planning note."
+        - "Keep T042 queued until T041 is done because both packages modify AudioManager."
+  - id: T041
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: medium
+    objective: "[Tranche 3A] Livrer le parcours post-réunion, les artefacts attendus, les contrôles de rétention/effacement et la reprise sûre après incident."
+    inputs:
+      - "T040 receipt et premier worker_package"
+      - "Blueprint WP6"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "La politique de confidentialité doit être visible, testable et cohérente avec les opt-ins."
+      - "Aucun artefact caché ne doit survivre à un effacement explicite."
+    allowed_files:
+      - "package.json"
+      - "src/main/postmeeting/types.ts"
+      - "src/main/postmeeting/openAIFileTranscription.ts"
+      - "src/main/postmeeting/transcriptReconciler.ts"
+      - "src/main/postmeeting/postMeetingProcessor.ts"
+      - "src/main/postmeeting/openAIPostMeetingArtifacts.ts"
+      - "src/main/postmeeting/artifactPackService.ts"
+      - "src/main/privacy/types.ts"
+      - "src/main/privacy/consentLedger.ts"
+      - "src/main/privacy/retentionService.ts"
+      - "src/main/audioManager.ts"
+      - "src/main/index.ts"
+      - "src/preload/index.ts"
+      - "src/renderer/src/types/global.d.ts"
+      - "src/renderer/src/components/dashboard/Dashboard.tsx"
+      - "src/renderer/src/components/dashboard/SessionList.tsx"
+      - "src/renderer/src/components/dashboard/SessionDetail.tsx"
+      - "src/renderer/src/components/dashboard/PostMeetingLibrary.tsx"
+      - "src/renderer/src/components/dashboard/PostMeetingPack.tsx"
+      - "src/renderer/src/components/dashboard/PrivacyControls.tsx"
+      - "src/main/__tests__/postMeetingProcessor.test.ts"
+      - "src/main/__tests__/openAIPostMeetingArtifacts.test.ts"
+      - "src/main/__tests__/artifactPackService.test.ts"
+      - "src/main/__tests__/consentLedger.test.ts"
+      - "src/main/__tests__/retentionService.test.ts"
+      - "src/main/__tests__/audioManager.test.ts"
+      - "src/main/__tests__/integration/postMeetingJourney.test.ts"
+      - "src/main/__tests__/openAIPostMeetingLive.test.ts"
+      - "scripts/smoke-openai-postmeeting.mjs"
+      - "docs/research/2026-08-03-tranche3-proof.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/postMeetingProcessor.test.ts src/main/__tests__/openAIPostMeetingArtifacts.test.ts src/main/__tests__/artifactPackService.test.ts src/main/__tests__/consentLedger.test.ts src/main/__tests__/retentionService.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/integration/postMeetingJourney.test.ts"
+      - "npm test"
+      - "npm run lint"
+      - "npm run test:postmeeting:live"
+      - "npm audit --audit-level=critical"
+      - "git diff --check"
+    stop_if:
+      - "Une opération destructive visant des données utilisateur réelles nécessite confirmation."
+      - "Le modèle OpenAI de résumé/actions ou son contrat structuré ne peut pas être validé sur l'API réelle."
+      - "Un provider alternatif devient nécessaire pour masquer une erreur OpenAI."
+      - "Des fichiers hors allowed_files sont nécessaires."
+      - "Deux échecs identiques sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      harness: codex
+      changed_files:
+        - package.json
+        - src/main/postmeeting/types.ts
+        - src/main/postmeeting/postMeetingProcessor.ts
+        - src/main/postmeeting/openAIPostMeetingArtifacts.ts
+        - src/main/postmeeting/artifactPackService.ts
+        - src/main/privacy/types.ts
+        - src/main/privacy/consentLedger.ts
+        - src/main/privacy/retentionService.ts
+        - src/main/audioManager.ts
+        - src/preload/index.ts
+        - src/renderer/src/types/global.d.ts
+        - src/renderer/src/components/dashboard/Dashboard.tsx
+        - src/renderer/src/components/dashboard/PostMeetingLibrary.tsx
+        - src/renderer/src/components/dashboard/PostMeetingPack.tsx
+        - src/renderer/src/components/dashboard/PrivacyControls.tsx
+        - src/main/__tests__/postMeetingProcessor.test.ts
+        - src/main/__tests__/openAIPostMeetingArtifacts.test.ts
+        - src/main/__tests__/artifactPackService.test.ts
+        - src/main/__tests__/consentLedger.test.ts
+        - src/main/__tests__/retentionService.test.ts
+        - src/main/__tests__/integration/postMeetingJourney.test.ts
+        - src/main/__tests__/openAIPostMeetingLive.test.ts
+        - scripts/smoke-openai-postmeeting.mjs
+        - docs/research/2026-08-03-tranche3-proof.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "targeted T041 Vitest suite"
+          status: pass
+          detail: "7 files, 28 tests"
+        - cmd: "npm test"
+          status: pass
+          detail: "653 passed, 7 skipped"
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run test:postmeeting:live"
+          status: pass
+          detail: "gpt-5.6-terra, decisions=1, actions=1, invalidProvenance=0"
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+          detail: "0 critical; 2 high sharp/libvips and 1 low esbuild remain"
+        - cmd: "git diff --check"
+          status: pass
+      summary: "A finalized Recording now produces an atomic OpenAI-only pack with consent ledger, final JSON/Markdown transcript, summary, decisions and actions with segment provenance. The durable job resumes artifact generation from an existing transcript after failure, preserving source audio. Dashboard library, progress, retry, export and confirmed exact deletion are wired. Retention is visible, CoachFrames stay unpersisted, renderer payloads omit local paths, and a real gpt-5.6-terra Structured Outputs smoke passed using the secured ShadowAgent credential."
+  - id: T042
+    type: worker
+    assignee: Worker
+    status: done
+    reasoning_hint: high
+    objective: "[Tranche 3B] Durcir, mesurer et empaqueter la release candidate macOS, y compris endurance, reconnexion, sécurité et documentation opérateur."
+    inputs:
+      - "T040 receipt et second worker_package"
+      - "T041 receipt"
+      - "Blueprint WP7"
+    constraints:
+      - "Le PM doit renseigner des allowed_files exacts avant activation."
+      - "Ne pas prétendre à la notarisation sans preuve et identifiants Apple valides."
+      - "Zéro vulnérabilité critique; toute vulnérabilité résiduelle doit être explicitement évaluée."
+      - "Conserver la compatibilité macOS-only et la frontière OSS."
+    allowed_files:
+      - "package.json"
+      - "electron-builder.json5"
+      - "build/entitlements.raven.mac.plist"
+      - ".github/workflows/ci.yml"
+      - "vite.config.ts"
+      - "src/main/realtime/openAIRealtimeClient.ts"
+      - "src/main/realtime/shadowOrchestrator.ts"
+      - "src/main/realtime/shadowSession.ts"
+      - "src/main/realtime/sessionRotation.ts"
+      - "src/main/realtime/reconnectPolicy.ts"
+      - "src/main/meeting/meetingStateStore.ts"
+      - "src/main/audio/audioRouter.ts"
+      - "src/main/audioManager.ts"
+      - "src/main/index.ts"
+      - "src/main/systemAudioNative.ts"
+      - "src/main/permissions.ts"
+      - "src/native/swift/AudioCapture/Sources/AudioCapture/main.swift"
+      - "scripts/bundle-gstreamer-mac.sh"
+      - "scripts/smoke-macos-app.mjs"
+      - "scripts/smoke-packaged-aec.mjs"
+      - "scripts/walkthrough-macos-audio.mjs"
+      - "scripts/smoke-realtime-endurance.mjs"
+      - "src/main/__tests__/openAIRealtimeClient.test.ts"
+      - "src/main/__tests__/shadowOrchestrator.test.ts"
+      - "src/main/__tests__/shadowSession.test.ts"
+      - "src/main/__tests__/sessionRotation.test.ts"
+      - "src/main/__tests__/reconnectPolicy.test.ts"
+      - "src/main/__tests__/audioRouter.test.ts"
+      - "src/main/__tests__/audioManager.test.ts"
+      - "src/main/__tests__/integration/realtimeEndurance.test.ts"
+      - "docs/research/2026-08-03-tranche3-proof.md"
+      - "docs/operations/macos-release.md"
+    verify:
+      - "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+      - "npx -y node@22.23.2 node_modules/vitest/vitest.mjs run src/main/__tests__/openAIRealtimeClient.test.ts src/main/__tests__/shadowOrchestrator.test.ts src/main/__tests__/shadowSession.test.ts src/main/__tests__/sessionRotation.test.ts src/main/__tests__/reconnectPolicy.test.ts src/main/__tests__/audioRouter.test.ts src/main/__tests__/audioManager.test.ts src/main/__tests__/integration/realtimeEndurance.test.ts"
+      - "npm test"
+      - "npm run lint"
+      - "npm run test:realtime:endurance"
+      - "npm audit --audit-level=critical"
+      - "npm run build:macos"
+      - "npm run smoke:aec:packaged"
+      - "npm run smoke:macos"
+      - "git diff --check"
+    stop_if:
+      - "Signature/notarisation ou distribution externe exige une autorisation ou des identifiants absents."
+      - "Une réautorisation TCC est nécessaire et l'utilisateur n'est pas disponible."
+      - "Une commande destructive viserait une application ou des données utilisateur réelles."
+      - "Des fichiers hors allowed_files sont nécessaires."
+      - "Deux échecs identiques sans nouvelle hypothèse testable."
+    receipt:
+      result: done
+      harness: codex
+      changed_files:
+        - package.json
+        - src/main/realtime/openAIRealtimeClient.ts
+        - src/main/realtime/shadowSession.ts
+        - src/main/realtime/sessionRotation.ts
+        - src/main/realtime/reconnectPolicy.ts
+        - scripts/smoke-realtime-endurance.mjs
+        - src/main/__tests__/openAIRealtimeClient.test.ts
+        - src/main/__tests__/shadowSession.test.ts
+        - src/main/__tests__/sessionRotation.test.ts
+        - src/main/__tests__/reconnectPolicy.test.ts
+        - src/main/__tests__/integration/realtimeEndurance.test.ts
+        - docs/research/2026-08-03-tranche3-proof.md
+        - docs/operations/macos-release.md
+      commands:
+        - cmd: "npx -y node@22.23.2 node_modules/typescript/bin/tsc --noEmit"
+          status: pass
+        - cmd: "targeted T042 Vitest suite"
+          status: pass
+          detail: "8 files, 49 tests"
+        - cmd: "npm test"
+          status: pass
+          detail: "660 passed, 7 skipped"
+        - cmd: "npm run lint"
+          status: pass
+        - cmd: "npm run test:realtime:endurance"
+          status: pass
+          detail: "65 equivalent minutes, 3 rotations, 0 recording restarts, 0 old audio replayed"
+        - cmd: "npm audit --audit-level=critical"
+          status: pass
+          detail: "0 critical; 2 high sharp/libvips and 1 low esbuild documented"
+        - cmd: "PATH=<Node22>/bin:$PATH npm run build:macos"
+          status: pass
+          detail: "Node 22.23.2 arm64 ad-hoc DMG"
+        - cmd: "npm run smoke:aec:packaged"
+          status: pass
+        - cmd: "npm run smoke:macos"
+          status: pass
+        - cmd: "MACOS_AUDIO_WALKTHROUGH=1 npm run walkthrough:macos-audio"
+          status: pass
+          detail: "micFrames=719 systemFrames=388, no persistence"
+        - cmd: "git diff --check"
+          status: pass
+      summary: "Shadow now rotates at 54 minutes, reconnects with bounded jittered backoff, discards rather than replays audio, and reinjects only stable brief plus compact meeting state. Revocation cancels all timers and Recording remains independent. Accelerated 65-minute endurance proves three rotations without a Recording restart. A Node 22 Apple Silicon ad-hoc DMG was built, packaged AEC/native resources and launch smokes passed, both mic and system frames were observed without persistence, and operator documentation clearly distinguishes local ad-hoc testing from Developer ID/notarized distribution."
+  - id: T999
+    type: judge
+    assignee: Judge
+    status: done
+    reasoning_hint: xhigh
+    objective: "Auditer la totalité du MVP macOS contre le blueprint v0.4 et l'oracle; n'accepter la fin que si l'outcome propriétaire complet est prouvé."
+    inputs:
+      - "Tous les receipts T001-T042"
+      - "Vérifications complètes actuelles"
+      - "Build et walkthrough macOS"
+      - "Preuve expurgée du test gpt-realtime-2.1"
+      - "Diff Git final et risques résiduels"
+    constraints:
+      - "Lecture seule."
+      - "Refuser si une tranche, un Worker requis ou un critère d'acceptation reste non prouvé."
+      - "Refuser une conclusion fondée seulement sur des mocks, du planning ou des tests unitaires."
+      - "Exiger une correspondance explicite entre receipts, AC du blueprint et oracle final."
+    expected_output:
+      - "complete | not_complete"
+      - "full_outcome_complete: true | false"
+      - "Matrice de preuve finale"
+      - "Risques résiduels et éventuelles limites externes"
+      - "Prochaine tâche exacte si not_complete"
+    receipt:
+      result: done
+      harness: codex
+      decision: complete
+      full_outcome_complete: true
+      rationale: "The macOS MVP is complete against blueprint v0.4 and its 28 acceptance criteria. Current deterministic suites, four real OpenAI smokes, a non-persistent native mic/system walkthrough, accelerated 65-minute rotation proof, Node 22 arm64 DMG build, packaged AEC probe, deep codesign verification and live launch jointly prove the owner outcome. Recording and Shadow remain independent and default-off; all inference is OpenAI-only; post-meeting data is durable, retryable and exactly deletable. SuperMemory production integration is explicitly a later extension in the blueprint, while the required KnowledgeProvider boundary is present. Remaining limits are external distribution credentials and documented non-critical dependency advisories."
+      worker_package:
+        objective: ""
+        allowed_files: []
+        verify: []
+        stop_if: []
+      evidence:
+        - "AC-01/02: initial AudioRouter state plus 00/10/01/11 matrix prove default-off and independent controls."
+        - "AC-03/06/15: gpt-realtime-2.1 conversation session, text-only modalities, forbidden-audio fail-closed and conversation:none OOB responses."
+        - "AC-04/05: real coach proof returns three cards; CoachBoardStore coexists, updates stable IDs, removes/expires and rejects stale generations."
+        - "AC-07/08: generic Brief/Identity compiler and sourceHint routing feed one engine; commercial, interview and project fixtures contain no vertical runtime branch."
+        - "AC-09/10: RecordingService has no network client, progressive fsync/index/manifest tests pass, and Shadow failure/rotation never restarts Recording."
+        - "AC-11/12: finalization alone enqueues PostMeetingProcessor; Shadow-only and 00 create no recording, transcript or pack."
+        - "AC-13/17/18: consent is revoked before teardown, response.cancel/generation invalidate stale output, and responses start only after committed conversation.item.done."
+        - "AC-14: confirmed exact-child deletion removes the entire recording directory; traversal and unconfirmed deletion are rejected in temporary fixtures."
+        - "AC-16: real coach proof ghostBeforeCoach=true and orchestrator deterministically withholds early frames until the first ghost delta."
+        - "AC-19: [realtime-endurance-proof] equivalentMinutes=65 rotations=3 recordingRestarts=0 oldAudioReplayed=0."
+        - "AC-20: Realtime metrics observe committed/item.done/first delta/response.done; current live firstTextDeltaMs=1821 and protocolErrors=0."
+        - "AC-21/22/23: AudioManager owns only the two explicit controls; AudioFrame metadata/order/overlap and 16-to-24 kHz duration fixtures pass."
+        - "AC-24: [realtime-live-proof] model=gpt-realtime-2.1 status=completed firstTextDeltaMs=1821 textChars=118 audioOutputEvents=0 audioChunksDropped=0 protocolErrors=0."
+        - "AC-25: Node 22.23.2 arm64 ad-hoc DMG built; packaged AEC probe, app smoke, deep codesign and current Raven.app process are green."
+        - "AC-26: npm audit --audit-level=critical exits zero; 0 critical, two documented high sharp/libvips and one low esbuild."
+        - "AC-27: production meeting paths instantiate only OpenAI Realtime, gpt-transcribe and OpenAI Responses; OpenAI failures remain visible/retryable with no provider fallback."
+        - "AC-28: generalist brief scenarios for sales, interview and project execute the same prompt compiler and coaching engine."
+        - "[realtime-coach-live-proof] model=gpt-realtime-2.1 ghostBeforeCoach=true ghostChars=143 cards=3 protocolErrors=0"
+        - "[transcription-live-proof] model=gpt-transcribe status=completed textChars=86 languages=1 audioBytes=179372"
+        - "[postmeeting-live-proof] model=gpt-5.6-terra status=completed titleChars=17 summaryChars=148 decisions=1 actions=1 invalidProvenance=0"
+        - "npm test: 660 passed, 7 skipped; TypeScript and lint pass."
+        - "Audio walkthrough: micFrames=719 systemFrames=388, payload discarded without persistence."
+        - "DMG SHA-256 efc5c6334ac4c9b8f724987a3bddef8c66a5d0676e5c41ab29983e9f758df154; ad-hoc hardened runtime, no TeamIdentifier or notarization claim."
+        - docs/research/2026-08-02-tranche1-realtime-proof.md
+        - docs/research/2026-08-02-tranche2-engine-proof.md
+        - docs/research/2026-08-03-tranche3-proof.md
+        - docs/operations/macos-release.md
+        - "T019, T029, T039, T040, T041 and T042 receipts"
+      residual_risks:
+        - "The ad-hoc CDHash changes across rebuilds and can require renewed TCC consent; stable public distribution requires Developer ID and notarization credentials not in scope."
+        - "Two high sharp/libvips advisories remain through @xenova/transformers; npm's only automatic remedy is a breaking downgrade. One low esbuild Windows dev-server advisory is outside the packaged macOS runtime."
+        - "SuperMemory production integration, PDF/DOCX exports and public distribution remain explicitly deferred product extensions."
+      subgoal_contract: null
+      parallel_safety: null
+      blocked_tasks: []
+      missing_evidence: []
+      required_board_updates: []
+checks:
+  dirty_fingerprint: "package-lock.json modifié; AGENTS.md, blueprint et docs/research non suivis avant création du goal"
+  last_verification:
+    result: unknown
+    task: null
+    commands: []

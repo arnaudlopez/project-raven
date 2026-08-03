@@ -5,7 +5,7 @@
  * - Minimal design, no cards
  */
 
-import { useState, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useState, useEffect, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react'
 import { ConfirmModal } from '../shared/ConfirmModal'
 import { Toast } from '../shared/Toast'
 import { useAppMode } from '../../hooks/useAppMode'
@@ -143,21 +143,7 @@ export function SessionList({ onSessionSelect, activeSessionId, activeSession, s
   const [toast, setToast] = useState<{ message: string; type: 'loading' | 'success' | 'error' } | null>(null)
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    loadSessions()
-    refreshSyncStatus()
-    const unsubscribe = window.raven.sessions.onListUpdated(() => {
-      loadSessions()
-      // A pull just completed and broadcast list-updated. Refresh the
-      // last-sync timestamp so the next render exits the "Loading from
-      // cloud" branch even if the pull merged zero new sessions
-      // (account legitimately has 0 sessions on the server).
-      refreshSyncStatus()
-    })
-    return () => unsubscribe()
-  }, [isPro])
-
-  async function refreshSyncStatus() {
+  const refreshSyncStatus = useCallback(async () => {
     if (!isPro) {
       setLastSyncAt(null)
       return
@@ -173,7 +159,21 @@ export function SessionList({ onSessionSelect, activeSessionId, activeSession, s
       // configured.
       setLastSyncAt(null)
     }
-  }
+  }, [isPro])
+
+  useEffect(() => {
+    loadSessions()
+    refreshSyncStatus()
+    const unsubscribe = window.raven.sessions.onListUpdated(() => {
+      loadSessions()
+      // A pull just completed and broadcast list-updated. Refresh the
+      // last-sync timestamp so the next render exits the "Loading from
+      // cloud" branch even if the pull merged zero new sessions
+      // (account legitimately has 0 sessions on the server).
+      refreshSyncStatus()
+    })
+    return () => unsubscribe()
+  }, [isPro, refreshSyncStatus])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

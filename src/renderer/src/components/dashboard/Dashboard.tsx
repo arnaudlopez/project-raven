@@ -11,6 +11,9 @@ import { SessionDetail } from './SessionDetail'
 import { SettingsModal } from './SettingsModal'
 import { SearchResultsView } from './SearchResultsView'
 import { UpdateBanner } from './UpdateBanner'
+import { BriefEditor } from './BriefEditor'
+import { PostMeetingLibrary } from './PostMeetingLibrary'
+import { ShadowPreparationModal } from './ShadowPreparationModal'
 
 type OverlayTourProps = { onBack: () => void; onNext: () => void }
 
@@ -61,7 +64,9 @@ interface DashboardProps {
 export function Dashboard({ initialUserProfile, initialSubscription }: DashboardProps = {}) {
   const { isPro } = useAppMode()
   const [stealth, setStealth] = useState(false)
-  const [isRecording, setIsRecording] = useState(false)
+  const [audioState, setAudioState] = useState<Awaited<ReturnType<typeof window.raven.meetingGetAudioState>> | null>(null)
+  const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null)
+  const isRecording = audioState?.recordingEnabled ?? false
   const [syncProgress, setSyncProgress] = useState<{ synced: number; total: number; done: boolean; error?: boolean } | null>(null)
   const [activeSession, setActiveSession] = useState<{ id: string; title: string; startedAt: number } | null>(null)
   const [recordingDuration, setRecordingDuration] = useState(0)
@@ -72,6 +77,9 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
   const [subscription, setSubscription] = useState(initialSubscription)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null)
+  const [briefEditorOpen, setBriefEditorOpen] = useState(false)
+  const [shadowPreparationOpen, setShadowPreparationOpen] = useState(false)
+  const [postMeetingOpen, setPostMeetingOpen] = useState(false)
 
   useEffect(() => {
     async function loadState() {
@@ -80,41 +88,12 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
     }
     loadState()
 
-    async function syncActiveSession() {
-      try {
-        const session =
-          (await window.raven.sessions.getActive()) ||
-          (await window.raven.sessions.getInProgress())
-        if (session) {
-          setActiveSession({
-            id: session.id,
-            title: session.title || 'Untitled session',
-            startedAt: session.startedAt ?? session.createdAt ?? Date.now(),
-          })
-        }
-      } catch (error) {
-        log.error('Failed to load active session:', error)
-      }
-    }
-
     const unsub = window.raven.onStealthChanged((enabled) => {
       setStealth(enabled)
     })
 
-    const unsubRecording = window.raven.onRecordingStateChanged((state) => {
-      setIsRecording(state.isRecording)
-      if (state.isRecording) {
-        syncActiveSession()
-      } else {
-        const sessionId = state.endedSessionId
-        setActiveSession(null)
-        if (sessionId) {
-          window.raven.sessions.get(sessionId).then((fullSession) => {
-            if (fullSession) setSelectedSession(fullSession)
-          }).catch(() => {})
-        }
-      }
-    })
+    const unsubAudio = window.raven.onMeetingAudioStateChanged(setAudioState)
+    const unsubShadowPreparation = window.raven.onShadowPreparationRequested(() => setShadowPreparationOpen(true))
 
     const unsubSessionUpdated = window.raven.sessions.onSessionUpdated((session) => {
       if (!session) return
@@ -141,14 +120,9 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
       })
     })
 
-    window.raven.audioGetState().then((state) => {
-      setIsRecording(state.isRecording)
-      if (state.isRecording) {
-        syncActiveSession()
-      } else {
-        setActiveSession(null)
-      }
-    }).catch((err) => log.error('Failed to get audio state:', err))
+    window.raven.meetingGetAudioState()
+      .then(setAudioState)
+      .catch((err) => log.error('Failed to get meeting audio state:', err))
 
     const unsubTraySettings = window.raven.on('tray:open-settings', () => {
       setSettingsOpen(true)
@@ -156,7 +130,8 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
 
     return () => {
       unsub()
-      unsubRecording()
+      unsubAudio()
+      unsubShadowPreparation()
       unsubSessionUpdated()
       unsubListUpdated()
       unsubTraySettings()
@@ -215,20 +190,24 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
   }, [isPro])
 
   useEffect(() => {
-    if (!activeSession) {
+    if (!isRecording) {
       setRecordingDuration(0)
+      setRecordingStartedAt(null)
       return
     }
 
+    const startedAt = recordingStartedAt ?? Date.now()
+    if (recordingStartedAt === null) setRecordingStartedAt(startedAt)
+
     const tick = () => {
-      const elapsed = Math.floor((Date.now() - activeSession.startedAt) / 1000)
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000)
       setRecordingDuration(elapsed)
     }
 
     tick()
     const interval = setInterval(tick, 1000)
     return () => clearInterval(interval)
-  }, [activeSession])
+  }, [isRecording, recordingStartedAt])
 
   const handleToggleStealth = async () => {
     const newValue = !stealth
@@ -236,19 +215,20 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
     setStealth(newValue)
   }
 
-  const handleStartRaven = async () => {
-    if (!isRecording) {
-      await window.raven.windowShowOverlay()
-    }
-    window.raven.sendHotkeyToggleRecording()
+  const handleToggleRecording = async () => {
+    const enabled = !isRecording
+    const result = await window.raven.meetingSetRecordingEnabled(enabled)
+    setAudioState(result.state)
+    if (result.success && enabled) await window.raven.windowShowOverlay()
   }
 
-  const handleStopRecording = () => {
-    try {
-      window.raven.sendHotkeyToggleRecording()
-    } catch (error) {
-      log.error('Failed to stop recording:', error)
+  const handleToggleShadow = async () => {
+    if (!(audioState?.shadowEnabled ?? false)) {
+      setShadowPreparationOpen(true)
+      return
     }
+    const result = await window.raven.shadowEnd()
+    setAudioState(result.state)
   }
 
   const handleOpenSettings = () => {
@@ -328,8 +308,9 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
       <Header
         stealth={stealth}
         onToggleStealth={handleToggleStealth}
-        onStartRaven={handleStartRaven}
-        isRecording={isRecording}
+        audioState={audioState}
+        onToggleRecording={() => { void handleToggleRecording() }}
+        onToggleShadow={() => { void handleToggleShadow() }}
         onOpenSettings={handleOpenSettings}
         onReplayTour={isPro ? () => setShowOverlayTour(true) : undefined}
         initialUserProfile={initialUserProfile}
@@ -340,6 +321,18 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
       />
 
       {isPro && <UpdateBanner />}
+
+      <div className="flex shrink-0 items-center justify-between border-b border-blue-100 bg-blue-50/70 px-4 py-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-blue-900">Copilote généraliste</p>
+          <p className="truncate text-[11px] text-blue-600">Prépare son objectif, ton mandat et ses garde-fous avant la réunion.</p>
+        </div>
+        <div className="ml-3 flex shrink-0 gap-2">
+          <button type="button" onClick={() => setPostMeetingOpen(true)} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">Comptes-rendus</button>
+          <button type="button" onClick={() => setBriefEditorOpen(true)} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">Brief permanent</button>
+          <button type="button" onClick={() => setShadowPreparationOpen(true)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">{audioState?.shadowEnabled ? 'Adapter Shadow' : 'Préparer Shadow'}</button>
+        </div>
+      </div>
 
       {syncProgress && (
         <div className={`shrink-0 flex items-center gap-3 px-4 py-2 border-b ${
@@ -414,7 +407,9 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
       )}
 
       <div className="flex-1 flex flex-col overflow-hidden">
-        {selectedSession ? (
+        {postMeetingOpen ? (
+          <PostMeetingLibrary onClose={() => setPostMeetingOpen(false)} />
+        ) : selectedSession ? (
           <SessionDetail
             session={selectedSession}
             onBack={handleBackToList}
@@ -440,11 +435,11 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
         )}
       </div>
 
-      {activeSession && (
+      {isRecording && (
         <RecordingChip
-          sessionTitle={activeSession.title}
+          sessionTitle={activeSession?.title || 'Enregistrement local'}
           duration={recordingDuration}
-          onStop={handleStopRecording}
+          onStop={() => { void handleToggleRecording() }}
         />
       )}
 
@@ -459,6 +454,17 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
         // refetch lands.
         initialSubscription={subscription}
         initialTab={settingsInitialTab}
+      />
+
+      <BriefEditor open={briefEditorOpen} onClose={() => setBriefEditorOpen(false)} />
+      <ShadowPreparationModal
+        open={shadowPreparationOpen}
+        active={audioState?.shadowEnabled ?? false}
+        onClose={() => setShadowPreparationOpen(false)}
+        onStarted={(state) => {
+          setAudioState(state)
+          if (state.shadowEnabled) void window.raven.windowShowOverlay()
+        }}
       />
 
       {showOverlayTour && (

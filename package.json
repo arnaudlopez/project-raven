@@ -29,7 +29,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "postinstall": "npx @electron/rebuild -f -w better-sqlite3 -m .",
+    "postinstall": "electron-builder install-app-deps",
     "dev": "vite",
     "build": "tsc && vite build && electron-builder",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
@@ -41,7 +41,18 @@
     "test:all": "vitest run && npx playwright test --config e2e/playwright.config.ts",
     "preview": "vite preview",
     "build:aec": "cd src/native/aec && npm install --cache /tmp/npm-cache-aec && npx cmake-js compile",
-    "build:swift": "cd src/native/swift/AudioCapture && swift build -c release"
+    "build:swift": "cd src/native/swift/AudioCapture && swift build -c release",
+    "prepare:macos-native": "npm run build:swift && npm run build:aec && bash scripts/bundle-gstreamer-mac.sh",
+    "build:macos": "npm run prepare:macos-native && tsc && vite build && electron-builder --mac",
+    "smoke:macos": "node scripts/smoke-macos-app.mjs",
+    "smoke:aec:packaged": "node scripts/smoke-packaged-aec.mjs",
+    "test:audio-matrix": "vitest run src/main/__tests__/audioModeMatrix.test.ts",
+    "test:realtime:live": "node scripts/smoke-openai-realtime.mjs",
+    "test:realtime:coach-live": "node scripts/smoke-openai-coach.mjs",
+    "test:transcription:live": "node scripts/smoke-openai-transcription.mjs",
+    "test:postmeeting:live": "node scripts/smoke-openai-postmeeting.mjs",
+    "test:realtime:endurance": "node scripts/smoke-realtime-endurance.mjs",
+    "walkthrough:macos-audio": "node scripts/walkthrough-macos-audio.mjs"
   },
   "overrides": {
     "protobufjs": "^7.6.0"

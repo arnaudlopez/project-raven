@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('raven', {
     ipcRenderer.invoke('store:save-many', settings),
   apiKeysSave: (deepgramKey: string, anthropicKey: string, openaiKey?: string) =>
     ipcRenderer.invoke('store:save-api-keys', deepgramKey, anthropicKey, openaiKey),
+  apiKeyStatus: () => ipcRenderer.invoke('store:get-api-key-status'),
+  openAIApiKeySave: (openaiKey: string) => ipcRenderer.invoke('store:save-openai-key', openaiKey),
   apiKeysHas: () => ipcRenderer.invoke('store:has-api-keys'),
   apiKeysClear: () => ipcRenderer.invoke('store:clear-api-keys'),
   planIsFree: () => ipcRenderer.invoke('store:is-free-mode'),
@@ -120,6 +122,73 @@ contextBridge.exposeInMainWorld('raven', {
     },
   },
   // ---- Audio ----
+  meetingGetAudioState: () => ipcRenderer.invoke('meeting:get-audio-state'),
+  meetingGetBrief: () => ipcRenderer.invoke('meeting:get-brief'),
+  meetingSaveBrief: (brief: unknown) => ipcRenderer.invoke('meeting:save-brief', brief),
+  shadowGetPreparation: () => ipcRenderer.invoke('shadow:get-preparation'),
+  shadowRequestPreparation: () => ipcRenderer.invoke('shadow:request-preparation'),
+  shadowGetRunState: () => ipcRenderer.invoke('shadow:get-run-state'),
+  shadowComposeBrief: (configuration: unknown) => ipcRenderer.invoke('shadow:compose-brief', configuration),
+  shadowSaveDefault: (configuration: unknown) => ipcRenderer.invoke('shadow:save-default', configuration),
+  shadowStart: (configuration: unknown) => ipcRenderer.invoke('shadow:start', configuration),
+  shadowUpdateConfig: (configuration: unknown) => ipcRenderer.invoke('shadow:update-config', configuration),
+  shadowEnd: () => ipcRenderer.invoke('shadow:end'),
+  shadowGetHistory: (sessionId: string) => ipcRenderer.invoke('shadow:get-history', sessionId),
+  shadowExportHistory: (sessionId: string) => ipcRenderer.invoke('shadow:export-history', sessionId),
+  shadowDeleteHistory: (sessionId: string, confirmed: boolean) => ipcRenderer.invoke('shadow:delete-history', { sessionId, confirmed }),
+  meetingGetCoachBoard: () => ipcRenderer.invoke('meeting:get-coach-board'),
+  meetingUpdateCoachCard: (action: { id: string; pinned?: boolean; ignored?: boolean }) =>
+    ipcRenderer.invoke('meeting:update-coach-card', action),
+  meetingSetRecordingEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('meeting:set-recording-enabled', enabled),
+  meetingSetShadowEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('meeting:set-shadow-enabled', enabled),
+  meetingEnd: () => ipcRenderer.invoke('meeting:end'),
+  meetingListPostMeetingPacks: () => ipcRenderer.invoke('meeting:list-postmeeting-packs'),
+  meetingGetPostMeetingPack: (meetingId: string) => ipcRenderer.invoke('meeting:get-postmeeting-pack', meetingId),
+  meetingExportPostMeetingPack: (meetingId: string) => ipcRenderer.invoke('meeting:export-postmeeting-pack', meetingId),
+  meetingDeletePostMeetingPack: (meetingId: string, confirmed: boolean) =>
+    ipcRenderer.invoke('meeting:delete-postmeeting-pack', { meetingId, confirmed }),
+  onPostMeetingJobUpdated: (callback: (job: unknown) => void) => {
+    const handler = (_event: unknown, job: unknown) => callback(job)
+    ipcRenderer.on('meeting:postmeeting-job-updated', handler)
+    return () => ipcRenderer.removeListener('meeting:postmeeting-job-updated', handler)
+  },
+  onMeetingAudioStateChanged: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('meeting:audio-state-changed', handler)
+    return () => ipcRenderer.removeListener('meeting:audio-state-changed', handler)
+  },
+  onShadowConnectionState: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('shadow:connection-state', handler)
+    return () => ipcRenderer.removeListener('shadow:connection-state', handler)
+  },
+  onShadowGhostReplyDelta: (callback: (delta: unknown) => void) => {
+    const handler = (_event: unknown, delta: unknown) => callback(delta)
+    ipcRenderer.on('shadow:ghost-reply-delta', handler)
+    return () => ipcRenderer.removeListener('shadow:ghost-reply-delta', handler)
+  },
+  onShadowCoachBoard: (callback: (board: unknown) => void) => {
+    const handler = (_event: unknown, board: unknown) => callback(board)
+    ipcRenderer.on('shadow:coach-board', handler)
+    return () => ipcRenderer.removeListener('shadow:coach-board', handler)
+  },
+  onShadowRunState: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('shadow:run-state', handler)
+    return () => ipcRenderer.removeListener('shadow:run-state', handler)
+  },
+  onShadowPreparationRequested: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('shadow:open-preparation', handler)
+    return () => ipcRenderer.removeListener('shadow:open-preparation', handler)
+  },
+  onShadowHistoryDegraded: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('shadow:history-degraded', handler)
+    return () => ipcRenderer.removeListener('shadow:history-degraded', handler)
+  },
   audioStartRecording: (deviceId?: string) => ipcRenderer.invoke('audio:start-recording', deviceId),
   audioStopRecording: () => ipcRenderer.invoke('audio:stop-recording'),
   audioGetState: () => ipcRenderer.invoke('audio:get-state'),
@@ -358,11 +427,14 @@ contextBridge.exposeInMainWorld('raven', {
   // Permissions
   permissionsGetStatus: () => ipcRenderer.invoke('permissions:get-status'),
   permissionsRequestMicrophone: () => ipcRenderer.invoke('permissions:request-microphone'),
+  permissionsRequestScreenRecording: () => ipcRenderer.invoke('permissions:request-screen-recording'),
   permissionsOpenScreenRecording: () => ipcRenderer.invoke('permissions:open-screen-recording'),
   permissionsOpenMicrophone: () => ipcRenderer.invoke('permissions:open-microphone'),
   permissionsRequestAccessibility: () => ipcRenderer.invoke('permissions:request-accessibility'),
   permissionsOpenAccessibility: () => ipcRenderer.invoke('permissions:open-accessibility'),
   sendOnboardingCompleted: () => ipcRenderer.send('onboarding:completed'),
+  meetingRetryTranscription: (meetingId: string) => ipcRenderer.invoke('meeting:retry-transcription', meetingId),
+  meetingDeleteRecording: (meetingId: string) => ipcRenderer.invoke('meeting:delete-recording', meetingId),
   sendHotkeyToggleRecording: () => ipcRenderer.send('hotkey:toggle-recording-from-dashboard'),
   reportRendererError: (payload: { message: string; stack?: string; componentStack?: string }) =>
     ipcRenderer.send('sentry:capture-renderer-error', payload),
@@ -375,6 +447,11 @@ contextBridge.exposeInMainWorld('raven', {
     const handler = () => callback()
     ipcRenderer.on('hotkey:toggle-recording', handler)
     return () => ipcRenderer.removeListener('hotkey:toggle-recording', handler)
+  },
+  onHotkeyToggleShadow: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('hotkey:toggle-shadow', handler)
+    return () => ipcRenderer.removeListener('hotkey:toggle-shadow', handler)
   },
   onHotkeyAiSuggestion: (callback: () => void) => {
     const handler = () => callback()

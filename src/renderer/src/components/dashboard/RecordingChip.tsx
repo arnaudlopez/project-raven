@@ -1,6 +1,6 @@
 /**
  * Recording Chip - Floating indicator at bottom of dashboard
- * Shows when a session is actively recording
+ * Shows only the independently-consented local recording route.
  */
 
 interface RecordingChipProps {
@@ -24,10 +24,10 @@ export function RecordingChip({ sessionTitle, duration, onStop }: RecordingChipP
 
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium text-gray-900">
-          {sessionTitle || 'Untitled session'}
+          {sessionTitle || 'Enregistrement local'}
         </span>
         <span className="text-sm text-gray-500">·</span>
-        <span className="text-sm text-gray-500">Recording</span>
+        <span className="text-sm text-gray-500">Enregistrement local</span>
         <span className="text-sm text-gray-500">·</span>
         <span className="text-sm text-gray-500 tabular-nums">{formattedDuration}</span>
       </div>
@@ -42,7 +42,7 @@ export function RecordingChip({ sessionTitle, duration, onStop }: RecordingChipP
           </svg>
         </button>
         <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-1.5 bg-gray-900 text-white text-xs rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-          Stop recording
+          Arrêter l’enregistrement
         </div>
       </div>
     </div>
