@@ -56,6 +56,7 @@ export function BriefEditor({ open, onClose }: BriefEditorProps) {
           <div className="p-8 text-sm text-gray-500">Chargement…</div>
         ) : (
           <div className="grid flex-1 gap-4 overflow-y-auto p-6 md:grid-cols-2">
+            <div className="md:col-span-2"><Field label="Brief libre transmis au copilote" value={brief.narrative} onChange={(narrative) => update({ narrative })} multiline /></div>
             <Field label="Objectif" value={brief.objective} onChange={(objective) => update({ objective })} multiline />
             <Field label="Définition du succès" value={brief.successDefinition} onChange={(successDefinition) => update({ successDefinition })} multiline />
             <Field label="Mon rôle" value={brief.identity.role} onChange={(role) => updateIdentity({ role })} />

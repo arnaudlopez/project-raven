@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const projectRoot = resolve(import.meta.dirname, '..')
-const testArguments = ['node_modules/vitest/vitest.mjs', 'run', 'src/main/__tests__/openAIRealtimeCoachLive.test.ts']
+const liveTestFile = process.env.RAVEN_LIVE_TEST_FILE?.trim() || 'src/main/__tests__/openAIRealtimeCoachLive.test.ts'
+const testArguments = ['node_modules/vitest/vitest.mjs', 'run', liveTestFile]
 
 function localKey() {
   const path = join(projectRoot, '.env.local')

@@ -125,6 +125,17 @@ contextBridge.exposeInMainWorld('raven', {
   meetingGetAudioState: () => ipcRenderer.invoke('meeting:get-audio-state'),
   meetingGetBrief: () => ipcRenderer.invoke('meeting:get-brief'),
   meetingSaveBrief: (brief: unknown) => ipcRenderer.invoke('meeting:save-brief', brief),
+  shadowGetPreparation: () => ipcRenderer.invoke('shadow:get-preparation'),
+  shadowRequestPreparation: () => ipcRenderer.invoke('shadow:request-preparation'),
+  shadowGetRunState: () => ipcRenderer.invoke('shadow:get-run-state'),
+  shadowComposeBrief: (configuration: unknown) => ipcRenderer.invoke('shadow:compose-brief', configuration),
+  shadowSaveDefault: (configuration: unknown) => ipcRenderer.invoke('shadow:save-default', configuration),
+  shadowStart: (configuration: unknown) => ipcRenderer.invoke('shadow:start', configuration),
+  shadowUpdateConfig: (configuration: unknown) => ipcRenderer.invoke('shadow:update-config', configuration),
+  shadowEnd: () => ipcRenderer.invoke('shadow:end'),
+  shadowGetHistory: (sessionId: string) => ipcRenderer.invoke('shadow:get-history', sessionId),
+  shadowExportHistory: (sessionId: string) => ipcRenderer.invoke('shadow:export-history', sessionId),
+  shadowDeleteHistory: (sessionId: string, confirmed: boolean) => ipcRenderer.invoke('shadow:delete-history', { sessionId, confirmed }),
   meetingGetCoachBoard: () => ipcRenderer.invoke('meeting:get-coach-board'),
   meetingUpdateCoachCard: (action: { id: string; pinned?: boolean; ignored?: boolean }) =>
     ipcRenderer.invoke('meeting:update-coach-card', action),
@@ -162,6 +173,21 @@ contextBridge.exposeInMainWorld('raven', {
     const handler = (_event: unknown, board: unknown) => callback(board)
     ipcRenderer.on('shadow:coach-board', handler)
     return () => ipcRenderer.removeListener('shadow:coach-board', handler)
+  },
+  onShadowRunState: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('shadow:run-state', handler)
+    return () => ipcRenderer.removeListener('shadow:run-state', handler)
+  },
+  onShadowPreparationRequested: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('shadow:open-preparation', handler)
+    return () => ipcRenderer.removeListener('shadow:open-preparation', handler)
+  },
+  onShadowHistoryDegraded: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('shadow:history-degraded', handler)
+    return () => ipcRenderer.removeListener('shadow:history-degraded', handler)
   },
   audioStartRecording: (deviceId?: string) => ipcRenderer.invoke('audio:start-recording', deviceId),
   audioStopRecording: () => ipcRenderer.invoke('audio:stop-recording'),

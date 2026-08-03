@@ -23,6 +23,18 @@ export class MeetingStateStore {
     return this.getSnapshot()
   }
 
+  updateBrief(brief: MeetingBrief, now = new Date().toISOString()): MeetingStateSnapshot {
+    const previousAgenda = new Map(this.snapshot.agenda.map((item) => [item.id, item.status]))
+    this.snapshot = {
+      ...this.snapshot,
+      version: this.snapshot.version + 1,
+      agenda: brief.agenda.map(({ id, title, status }) => ({ id, title, status: previousAgenda.get(id) ?? status })),
+      openQuestions: unique([...brief.questions.required, ...this.snapshot.openQuestions]).slice(0, 12),
+      updatedAt: now,
+    }
+    return this.getSnapshot()
+  }
+
   setSourceHint(sourceHint: MeetingStateSnapshot['sourceHint'], now = new Date().toISOString()): void {
     this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1, sourceHint, updatedAt: now }
   }

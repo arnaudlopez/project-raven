@@ -185,8 +185,8 @@ describe('DatabaseService', () => {
 
       // The migrate() method calls exec() for the migrations table creation
       expect(mockExec).toHaveBeenCalled()
-      // transaction() should be called once per unapplied migration (14 total)
-      expect(mockTransactionFn).toHaveBeenCalledTimes(14)
+      // transaction() should be called once per unapplied migration (15 total)
+      expect(mockTransactionFn).toHaveBeenCalledTimes(15)
     })
 
     it('skips migrations already applied', () => {
@@ -205,6 +205,7 @@ describe('DatabaseService', () => {
         { name: '012_add_context_file_tombstones' },
         { name: '013_add_synced_at' },
         { name: '014_backfill_synced_at' },
+        { name: '015_add_shadow_runs' },
       ])
 
       databaseService.initialize()
@@ -220,8 +221,8 @@ describe('DatabaseService', () => {
 
       databaseService.initialize()
 
-      // 12 unapplied migrations remain (003 through 014)
-      expect(mockTransactionFn).toHaveBeenCalledTimes(12)
+      // 13 unapplied migrations remain (003 through 015)
+      expect(mockTransactionFn).toHaveBeenCalledTimes(13)
     })
 
     it('is idempotent - second call is a no-op', () => {

@@ -20,6 +20,18 @@ export class CoachBoardStore {
     this.generation = frame.generation
     this.turnId = frame.turnId
     this.topic = frame.topic
+    const incomingIds = new Set(
+      frame.cards
+        .filter((card) => card.status !== 'removed')
+        .map((card) => card.id),
+    )
+    // A CoachFrame is the complete current recommendation set. Keep the old
+    // board untouched while a response is in flight, then replace omitted
+    // unpinned cards atomically when the update arrives. Pinned cards are an
+    // explicit user choice and survive across frames.
+    for (const [id, existing] of this.cards) {
+      if (!existing.pinned && !incomingIds.has(id)) this.cards.delete(id)
+    }
     for (const incoming of frame.cards) {
       const existing = this.cards.get(incoming.id)
       if (incoming.status === 'removed') {

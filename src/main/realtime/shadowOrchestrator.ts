@@ -63,6 +63,7 @@ export class ShadowOrchestrator {
   private pendingTurnIds = new Set<string>()
   private activeResponses = new Map<string, ActiveResponse>()
   private ghostBegunGenerations = new Set<number>()
+  private invalidGhostGenerations = new Set<number>()
   private pendingCoachFrames = new Map<number, CoachFrame>()
 
   constructor(
@@ -88,15 +89,23 @@ export class ShadowOrchestrator {
     this.unsubscribe = null
     this.pendingTurnIds.clear()
     this.ghostBegunGenerations.clear()
+    this.invalidGhostGenerations.clear()
     this.pendingCoachFrames.clear()
+  }
+
+  getNextGeneration(): number {
+    return this.generation + 1
   }
 
   private handleEvent(event: RealtimeServerEvent): void {
     if (event.type === 'input_audio_buffer.speech_started') {
-      // Invalidate immediately. response.cancel is necessary but not
-      // sufficient because already queued deltas may still arrive.
-      this.generation++
-      this.cancelActiveResponses()
+      // A half-written phrase to say now becomes misleading once somebody
+      // starts speaking again. Structured coaching is different: it remains
+      // useful and must be allowed to finish so the board can receive an
+      // update instead of going silent during a lively exchange.
+      this.invalidGhostGenerations.add(this.generation)
+      this.cancelGhostResponses()
+      this.settleGhostGeneration(this.generation)
       return
     }
 
@@ -123,7 +132,12 @@ export class ShadowOrchestrator {
       const turnId = metadata ? stringField(metadata, 'turn_id') : null
       const generation = metadata ? Number(stringField(metadata, 'generation')) : NaN
       if (!responseId || (lane !== 'ghost_reply' && lane !== 'coach_frame') || !turnId || !Number.isSafeInteger(generation)) return
-      if (generation !== this.generation) {
+      if (lane === 'ghost_reply' && (generation !== this.generation || this.invalidGhostGenerations.has(generation))) {
+        this.client.cancelResponse(responseId)
+        this.settleGhostGeneration(generation)
+        return
+      }
+      if (generation > this.generation) {
         this.client.cancelResponse(responseId)
         return
       }
@@ -144,7 +158,7 @@ export class ShadowOrchestrator {
       const delta = stringField(event, 'delta')
       if (!responseId || delta === null) return
       const active = this.activeResponses.get(responseId)
-      if (!active || active.generation !== this.generation || active.lane !== 'coach_frame') return
+      if (!active || active.lane !== 'coach_frame') return
       active.functionArguments += delta
       return
     }
@@ -153,7 +167,7 @@ export class ShadowOrchestrator {
       const responseId = stringField(event, 'response_id')
       if (!responseId) return
       const active = this.activeResponses.get(responseId)
-      if (!active || active.generation !== this.generation || active.lane !== 'coach_frame') return
+      if (!active || active.lane !== 'coach_frame') return
       this.publishCoachFrame(active, stringField(event, 'arguments') ?? active.functionArguments)
       return
     }
@@ -163,7 +177,7 @@ export class ShadowOrchestrator {
       const item = objectField(event, 'item')
       if (!responseId || !item || stringField(item, 'type') !== 'function_call') return
       const active = this.activeResponses.get(responseId)
-      if (!active || active.generation !== this.generation || active.lane !== 'coach_frame') return
+      if (!active || active.lane !== 'coach_frame') return
       if (stringField(item, 'name') !== COACH_FRAME_TOOL.name) return
       this.publishCoachFrame(active, stringField(item, 'arguments') ?? active.functionArguments)
       return
@@ -206,10 +220,13 @@ export class ShadowOrchestrator {
         if (argumentsJson) this.publishCoachFrame(active, argumentsJson)
       }
       if (active.lane === 'ghost_reply' && !this.ghostBegunGenerations.has(active.generation)) {
-        this.ghostBegunGenerations.add(active.generation)
-        this.flushCoachFrame(active.generation)
+        this.settleGhostGeneration(active.generation)
       }
       this.activeResponses.delete(responseId)
+      if (active.lane === 'coach_frame' && !this.pendingCoachFrames.has(active.generation)) {
+        this.ghostBegunGenerations.delete(active.generation)
+        this.invalidGhostGenerations.delete(active.generation)
+      }
       this.onMetric?.({
         lane: active.lane,
         responseId,
@@ -224,7 +241,12 @@ export class ShadowOrchestrator {
   }
 
   private async beginResponses(turnId: string): Promise<void> {
-    this.cancelActiveResponses()
+    // Preserve in-flight coach frames. They are incremental updates and the
+    // CoachBoardStore already rejects a frame that arrives after a newer one.
+    // Only the short ghost phrase is superseded by a new completed turn.
+    this.invalidGhostGenerations.add(this.generation)
+    this.cancelGhostResponses()
+    this.settleGhostGeneration(this.generation)
     this.generation++
     const generation = this.generation
     this.client.createOobResponse({
@@ -237,7 +259,7 @@ export class ShadowOrchestrator {
     })
     try {
       const instructions = await this.buildCoachInstructions(turnId, generation)
-      if (generation !== this.generation) return
+      if (!this.unsubscribe) return
       this.client.createOobResponse({
         lane: 'coach_frame',
         turnId,
@@ -263,8 +285,8 @@ export class ShadowOrchestrator {
       })
       if (frame) {
         active.coachPublished = true
-        if (this.ghostBegunGenerations.has(frame.generation)) this.onCoachFrame?.(frame)
-        else this.pendingCoachFrames.set(frame.generation, frame)
+        this.pendingCoachFrames.set(frame.generation, frame)
+        if (this.ghostBegunGenerations.has(frame.generation)) this.flushCoachFrame(frame.generation)
       }
     } catch {
       // Invalid tool output is untrusted model data; fail closed.
@@ -278,17 +300,35 @@ export class ShadowOrchestrator {
     this.activeResponses.clear()
     this.pendingCoachFrames.clear()
     this.ghostBegunGenerations.clear()
+    this.invalidGhostGenerations.clear()
+  }
+
+  private cancelGhostResponses(): void {
+    for (const [responseId, active] of this.activeResponses) {
+      if (active.lane !== 'ghost_reply') continue
+      this.client.cancelResponse(responseId)
+      this.activeResponses.delete(responseId)
+      this.settleGhostGeneration(active.generation)
+    }
+  }
+
+  private settleGhostGeneration(generation: number): void {
+    if (generation < 1) return
+    this.ghostBegunGenerations.add(generation)
+    this.flushCoachFrame(generation)
   }
 
   private flushCoachFrame(generation: number): void {
     const frame = this.pendingCoachFrames.get(generation)
-    if (!frame || generation !== this.generation) return
+    if (!frame) return
     this.pendingCoachFrames.delete(generation)
+    this.ghostBegunGenerations.delete(generation)
+    this.invalidGhostGenerations.delete(generation)
     this.onCoachFrame?.(frame)
   }
 }
 
-const COACH_INSTRUCTIONS = `Analyse le dernier tour pour le copilote privé. Appelle obligatoirement publish_coach_frame. Produis au plus sept cartes utiles, sans répétition. Utilise des identifiants sémantiques stables. SAY_NOW est une formulation prononçable, ASK une question, WATCH un risque, une contradiction, un engagement ou un point à surveiller. Une mise à jour conserve l'identifiant. Une carte obsolète peut être marked removed. N'émets aucun texte hors de l'appel de fonction.`
+const COACH_INSTRUCTIONS = `Analyse le dernier tour pour le copilote privé. Appelle obligatoirement publish_coach_frame. La frame est le snapshot complet du tableau actuel : inclus toute carte encore utile et omets ou marque removed ce qui est obsolète. Produis au plus sept cartes utiles, sans répétition. Réutilise exactement le même identifiant sémantique pour une même recommandation. SAY_NOW est une formulation prononçable, ASK une question, WATCH un risque, une contradiction, un engagement ou un point à surveiller. N'émets aucun texte hors de l'appel de fonction.`
 
 function objectField(value: object, key: string): Record<string, unknown> | null {
   const field = (value as Record<string, unknown>)[key]

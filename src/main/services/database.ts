@@ -105,7 +105,53 @@ export interface NotesSection {
   instructions: string;
 }
 
-const LATEST_VERSION = 8;
+export type ShadowRunStatus = 'STARTING' | 'RUNNING' | 'ENDING' | 'ENDED' | 'INTERRUPTED' | 'ERROR';
+export type ShadowConfigSource = 'DEFAULT' | 'MANUAL' | 'PREVIOUS' | 'RAG' | 'LIVE_UPDATE';
+export type CoachCardEventType = 'CREATED' | 'UPDATED' | 'RESOLVED' | 'REMOVED' | 'EXPIRED' | 'PINNED' | 'UNPINNED' | 'IGNORED';
+
+export interface ShadowRunRecord {
+  id: string;
+  meetingSessionId: string;
+  status: ShadowRunStatus;
+  recordingEnabledAtStart: boolean;
+  retainCoachHistory: boolean;
+  startedAt: number;
+  endedAt: number | null;
+  interruptedAt: number | null;
+}
+
+export interface ShadowConfigRevisionRecord {
+  id: string;
+  runId: string;
+  revision: number;
+  source: ShadowConfigSource;
+  briefSnapshot: unknown;
+  profileSnapshot: unknown;
+  status: 'CANDIDATE' | 'ACTIVE' | 'REJECTED';
+  createdAt: number;
+  effectiveFromGeneration: number | null;
+}
+
+export interface CoachCardEventRecord {
+  id: string;
+  runId: string;
+  configRevision: number;
+  turnId: string;
+  generation: number;
+  cardId: string;
+  cardType: string;
+  eventType: CoachCardEventType;
+  text: string;
+  rationale: string;
+  evidence: unknown[];
+  priority: number;
+  confidence: number;
+  generatedAt: number;
+  displayedAt: number | null;
+  userActionAt: number | null;
+}
+
+const LATEST_VERSION = 15;
 
 class DatabaseService {
   private db: Database.Database | null = null;
@@ -429,6 +475,70 @@ class DatabaseService {
         sql: `
           UPDATE sessions SET synced_at = COALESCE(updated_at, ended_at, started_at, created_at) WHERE synced_at IS NULL;
           UPDATE modes SET synced_at = COALESCE(updated_at, created_at) WHERE synced_at IS NULL;
+        `,
+      },
+      {
+        name: '015_add_shadow_runs',
+        sql: `
+          CREATE TABLE IF NOT EXISTS shadow_profiles (
+            id TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL,
+            profile_json TEXT NOT NULL,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS shadow_runs (
+            id TEXT PRIMARY KEY,
+            meeting_session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            recording_enabled_at_start INTEGER NOT NULL DEFAULT 0,
+            retain_coach_history INTEGER NOT NULL DEFAULT 1,
+            started_at INTEGER NOT NULL,
+            ended_at INTEGER,
+            interrupted_at INTEGER,
+            FOREIGN KEY (meeting_session_id) REFERENCES sessions(id) ON DELETE CASCADE
+          );
+          CREATE INDEX IF NOT EXISTS idx_shadow_runs_session ON shadow_runs(meeting_session_id);
+          CREATE INDEX IF NOT EXISTS idx_shadow_runs_status ON shadow_runs(status);
+
+          CREATE TABLE IF NOT EXISTS shadow_config_revisions (
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            brief_json TEXT NOT NULL,
+            profile_json TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            effective_from_generation INTEGER,
+            UNIQUE(run_id, revision),
+            FOREIGN KEY (run_id) REFERENCES shadow_runs(id) ON DELETE CASCADE
+          );
+          CREATE INDEX IF NOT EXISTS idx_shadow_config_run_revision ON shadow_config_revisions(run_id, revision);
+
+          CREATE TABLE IF NOT EXISTS coach_card_events (
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            config_revision INTEGER NOT NULL,
+            turn_id TEXT NOT NULL,
+            generation INTEGER NOT NULL,
+            card_id TEXT NOT NULL,
+            card_type TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            text TEXT NOT NULL,
+            rationale TEXT NOT NULL DEFAULT '',
+            evidence_json TEXT NOT NULL DEFAULT '[]',
+            priority INTEGER NOT NULL DEFAULT 0,
+            confidence REAL NOT NULL DEFAULT 0,
+            generated_at INTEGER NOT NULL,
+            displayed_at INTEGER,
+            user_action_at INTEGER,
+            FOREIGN KEY (run_id) REFERENCES shadow_runs(id) ON DELETE CASCADE
+          );
+          CREATE INDEX IF NOT EXISTS idx_coach_events_run_generated ON coach_card_events(run_id, generated_at);
+          CREATE INDEX IF NOT EXISTS idx_coach_events_run_generation ON coach_card_events(run_id, generation);
         `,
       },
     ];
@@ -1453,6 +1563,215 @@ class DatabaseService {
       )
       .run(confirmedCutoff, staleCutoff);
     return result.changes;
+  }
+
+  saveShadowProfile(profile: { id: string; revision: number; isDefault: boolean; createdAt: string; updatedAt: string }): void {
+    if (!this.db) throw new Error('Database not initialized');
+    this.db.prepare(`
+      INSERT INTO shadow_profiles (id, revision, profile_json, is_default, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        revision = excluded.revision,
+        profile_json = excluded.profile_json,
+        is_default = excluded.is_default,
+        updated_at = excluded.updated_at
+    `).run(
+      profile.id,
+      profile.revision,
+      JSON.stringify(profile),
+      profile.isDefault ? 1 : 0,
+      Date.parse(profile.createdAt),
+      Date.parse(profile.updatedAt),
+    );
+  }
+
+  createShadowRun(run: ShadowRunRecord): ShadowRunRecord {
+    if (!this.db) throw new Error('Database not initialized');
+    this.db.prepare(`
+      INSERT INTO shadow_runs (
+        id, meeting_session_id, status, recording_enabled_at_start,
+        retain_coach_history, started_at, ended_at, interrupted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      run.id,
+      run.meetingSessionId,
+      run.status,
+      run.recordingEnabledAtStart ? 1 : 0,
+      run.retainCoachHistory ? 1 : 0,
+      run.startedAt,
+      run.endedAt,
+      run.interruptedAt,
+    );
+    return { ...run };
+  }
+
+  updateShadowRun(id: string, updates: Partial<Pick<ShadowRunRecord, 'status' | 'endedAt' | 'interruptedAt'>>): void {
+    if (!this.db) throw new Error('Database not initialized');
+    const clauses: string[] = [];
+    const values: Array<string | number | null> = [];
+    if (updates.status !== undefined) { clauses.push('status = ?'); values.push(updates.status); }
+    if (updates.endedAt !== undefined) { clauses.push('ended_at = ?'); values.push(updates.endedAt); }
+    if (updates.interruptedAt !== undefined) { clauses.push('interrupted_at = ?'); values.push(updates.interruptedAt); }
+    if (clauses.length === 0) return;
+    values.push(id);
+    this.db.prepare(`UPDATE shadow_runs SET ${clauses.join(', ')} WHERE id = ?`).run(...values);
+  }
+
+  addShadowConfigRevision(revision: ShadowConfigRevisionRecord): void {
+    if (!this.db) throw new Error('Database not initialized');
+    this.db.prepare(`
+      INSERT INTO shadow_config_revisions (
+        id, run_id, revision, source, brief_json, profile_json,
+        status, created_at, effective_from_generation
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      revision.id,
+      revision.runId,
+      revision.revision,
+      revision.source,
+      JSON.stringify(revision.briefSnapshot),
+      JSON.stringify(revision.profileSnapshot),
+      revision.status,
+      revision.createdAt,
+      revision.effectiveFromGeneration,
+    );
+  }
+
+  setShadowConfigRevisionStatus(
+    runId: string,
+    revision: number,
+    status: ShadowConfigRevisionRecord['status'],
+    effectiveFromGeneration: number | null,
+  ): void {
+    if (!this.db) throw new Error('Database not initialized');
+    this.db.prepare(`
+      UPDATE shadow_config_revisions
+      SET status = ?, effective_from_generation = ?
+      WHERE run_id = ? AND revision = ?
+    `).run(status, effectiveFromGeneration, runId, revision);
+  }
+
+  addCoachCardEvent(event: CoachCardEventRecord): boolean {
+    if (!this.db) throw new Error('Database not initialized');
+    const result = this.db.prepare(`
+      INSERT OR IGNORE INTO coach_card_events (
+        id, run_id, config_revision, turn_id, generation, card_id,
+        card_type, event_type, text, rationale, evidence_json,
+        priority, confidence, generated_at, displayed_at, user_action_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      event.id,
+      event.runId,
+      event.configRevision,
+      event.turnId,
+      event.generation,
+      event.cardId,
+      event.cardType,
+      event.eventType,
+      event.text,
+      event.rationale,
+      JSON.stringify(event.evidence),
+      event.priority,
+      event.confidence,
+      event.generatedAt,
+      event.displayedAt,
+      event.userActionAt,
+    );
+    return result.changes > 0;
+  }
+
+  getShadowHistoryForSession(sessionId: string): {
+    runs: ShadowRunRecord[];
+    revisions: ShadowConfigRevisionRecord[];
+    events: CoachCardEventRecord[];
+  } | null {
+    if (!this.db) throw new Error('Database not initialized');
+    const runRows = this.db.prepare(`
+      SELECT * FROM shadow_runs WHERE meeting_session_id = ? ORDER BY started_at ASC
+    `).all(sessionId) as Array<Record<string, unknown>>;
+    if (runRows.length === 0) return null;
+    const runs = runRows.map((row) => this.rowToShadowRun(row));
+    const placeholders = runs.map(() => '?').join(',');
+    const ids = runs.map((run) => run.id);
+    const revisionRows = this.db.prepare(`
+      SELECT * FROM shadow_config_revisions WHERE run_id IN (${placeholders}) ORDER BY created_at ASC, revision ASC
+    `).all(...ids) as Array<Record<string, unknown>>;
+    const eventRows = this.db.prepare(`
+      SELECT * FROM coach_card_events WHERE run_id IN (${placeholders}) ORDER BY generated_at ASC, rowid ASC
+    `).all(...ids) as Array<Record<string, unknown>>;
+    return {
+      runs,
+      revisions: revisionRows.map((row) => this.rowToShadowRevision(row)),
+      events: eventRows.map((row) => this.rowToCoachEvent(row)),
+    };
+  }
+
+  deleteShadowRun(runId: string): boolean {
+    if (!this.db) throw new Error('Database not initialized');
+    return this.db.prepare('DELETE FROM shadow_runs WHERE id = ?').run(runId).changes > 0;
+  }
+
+  deleteShadowHistoryForSession(sessionId: string): number {
+    if (!this.db) throw new Error('Database not initialized');
+    return this.db.prepare('DELETE FROM shadow_runs WHERE meeting_session_id = ?').run(sessionId).changes;
+  }
+
+  recoverInterruptedShadowRuns(now = Date.now()): number {
+    if (!this.db) throw new Error('Database not initialized');
+    const result = this.db.prepare(`
+      UPDATE shadow_runs
+      SET status = 'INTERRUPTED', interrupted_at = ?, ended_at = COALESCE(ended_at, ?)
+      WHERE status IN ('STARTING', 'RUNNING', 'ENDING')
+    `).run(now, now);
+    return result.changes;
+  }
+
+  private rowToShadowRun(row: Record<string, unknown>): ShadowRunRecord {
+    return {
+      id: String(row.id),
+      meetingSessionId: String(row.meeting_session_id),
+      status: String(row.status) as ShadowRunStatus,
+      recordingEnabledAtStart: Number(row.recording_enabled_at_start) === 1,
+      retainCoachHistory: Number(row.retain_coach_history) === 1,
+      startedAt: Number(row.started_at),
+      endedAt: row.ended_at == null ? null : Number(row.ended_at),
+      interruptedAt: row.interrupted_at == null ? null : Number(row.interrupted_at),
+    };
+  }
+
+  private rowToShadowRevision(row: Record<string, unknown>): ShadowConfigRevisionRecord {
+    return {
+      id: String(row.id),
+      runId: String(row.run_id),
+      revision: Number(row.revision),
+      source: String(row.source) as ShadowConfigSource,
+      briefSnapshot: JSON.parse(String(row.brief_json)),
+      profileSnapshot: JSON.parse(String(row.profile_json)),
+      status: String(row.status) as ShadowConfigRevisionRecord['status'],
+      createdAt: Number(row.created_at),
+      effectiveFromGeneration: row.effective_from_generation == null ? null : Number(row.effective_from_generation),
+    };
+  }
+
+  private rowToCoachEvent(row: Record<string, unknown>): CoachCardEventRecord {
+    return {
+      id: String(row.id),
+      runId: String(row.run_id),
+      configRevision: Number(row.config_revision),
+      turnId: String(row.turn_id),
+      generation: Number(row.generation),
+      cardId: String(row.card_id),
+      cardType: String(row.card_type),
+      eventType: String(row.event_type) as CoachCardEventType,
+      text: String(row.text),
+      rationale: String(row.rationale),
+      evidence: JSON.parse(String(row.evidence_json)) as unknown[],
+      priority: Number(row.priority),
+      confidence: Number(row.confidence),
+      generatedAt: Number(row.generated_at),
+      displayedAt: row.displayed_at == null ? null : Number(row.displayed_at),
+      userActionAt: row.user_action_at == null ? null : Number(row.user_action_at),
+    };
   }
 
   /**

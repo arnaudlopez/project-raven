@@ -1,6 +1,35 @@
-export const MEETING_BRIEF_VERSION = 1 as const
+export const MEETING_BRIEF_VERSION = 2 as const
 
-export type CoachCardType = 'SAY_NOW' | 'ASK' | 'WATCH'
+export const COACH_CARD_TYPES = ['SAY_NOW', 'ANSWER', 'ASK', 'STEER', 'WATCH', 'CONTEXT', 'NEXT'] as const
+export type CoachCardType = typeof COACH_CARD_TYPES[number]
+
+export interface CoachCardPolicy {
+  id: string
+  type: CoachCardType
+  label: string
+  enabled: boolean
+  objective: string
+  trigger: string
+  instructions: string
+  priority: number
+  maxActive: number
+  example: string
+}
+
+export interface ShadowProfile {
+  version: 1
+  id: string
+  revision: number
+  name: string
+  mission: string
+  style: string
+  watchFor: string[]
+  forbiddenBehaviors: string[]
+  cardPolicies: CoachCardPolicy[]
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
 
 export interface IdentityProfile {
   role: string
@@ -30,6 +59,7 @@ export interface MeetingBrief {
   version: typeof MEETING_BRIEF_VERSION
   id: string
   revision: number
+  narrative: string
   objective: string
   successDefinition: string
   expectedOutcomes: string[]
@@ -60,6 +90,7 @@ export function createDefaultMeetingBrief(now = new Date().toISOString()): Meeti
     version: MEETING_BRIEF_VERSION,
     id: 'default-generalist',
     revision: 1,
+    narrative: 'Le copilote aide l’utilisateur à comprendre la situation, clarifier les attentes et faire progresser la réunion sans inventer de faits.',
     objective: 'Comprendre la situation et faire progresser la réunion vers un résultat explicite.',
     successDefinition: 'Les décisions, désaccords, questions ouvertes et prochaines actions sont clairs.',
     expectedOutcomes: [],
@@ -77,7 +108,7 @@ export function createDefaultMeetingBrief(now = new Date().toISOString()): Meeti
     context: { modeId: null, vocabulary: [], notes: '' },
     display: {
       density: 'balanced',
-      enabledCardTypes: ['SAY_NOW', 'ASK', 'WATCH'],
+      enabledCardTypes: ['SAY_NOW', 'ANSWER', 'ASK', 'WATCH', 'CONTEXT', 'NEXT'],
       retentionSeconds: 90,
     },
     updatedAt: now,

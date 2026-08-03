@@ -13,6 +13,7 @@ import { SearchResultsView } from './SearchResultsView'
 import { UpdateBanner } from './UpdateBanner'
 import { BriefEditor } from './BriefEditor'
 import { PostMeetingLibrary } from './PostMeetingLibrary'
+import { ShadowPreparationModal } from './ShadowPreparationModal'
 
 type OverlayTourProps = { onBack: () => void; onNext: () => void }
 
@@ -77,6 +78,7 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null)
   const [briefEditorOpen, setBriefEditorOpen] = useState(false)
+  const [shadowPreparationOpen, setShadowPreparationOpen] = useState(false)
   const [postMeetingOpen, setPostMeetingOpen] = useState(false)
 
   useEffect(() => {
@@ -91,6 +93,7 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
     })
 
     const unsubAudio = window.raven.onMeetingAudioStateChanged(setAudioState)
+    const unsubShadowPreparation = window.raven.onShadowPreparationRequested(() => setShadowPreparationOpen(true))
 
     const unsubSessionUpdated = window.raven.sessions.onSessionUpdated((session) => {
       if (!session) return
@@ -128,6 +131,7 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
     return () => {
       unsub()
       unsubAudio()
+      unsubShadowPreparation()
       unsubSessionUpdated()
       unsubListUpdated()
       unsubTraySettings()
@@ -219,10 +223,12 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
   }
 
   const handleToggleShadow = async () => {
-    const enabled = !(audioState?.shadowEnabled ?? false)
-    const result = await window.raven.meetingSetShadowEnabled(enabled)
+    if (!(audioState?.shadowEnabled ?? false)) {
+      setShadowPreparationOpen(true)
+      return
+    }
+    const result = await window.raven.shadowEnd()
     setAudioState(result.state)
-    if (result.success && enabled) await window.raven.windowShowOverlay()
   }
 
   const handleOpenSettings = () => {
@@ -323,7 +329,8 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
         </div>
         <div className="ml-3 flex shrink-0 gap-2">
           <button type="button" onClick={() => setPostMeetingOpen(true)} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">Comptes-rendus</button>
-          <button type="button" onClick={() => setBriefEditorOpen(true)} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">Modifier le brief</button>
+          <button type="button" onClick={() => setBriefEditorOpen(true)} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">Brief permanent</button>
+          <button type="button" onClick={() => setShadowPreparationOpen(true)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">{audioState?.shadowEnabled ? 'Adapter Shadow' : 'Préparer Shadow'}</button>
         </div>
       </div>
 
@@ -450,6 +457,15 @@ export function Dashboard({ initialUserProfile, initialSubscription }: Dashboard
       />
 
       <BriefEditor open={briefEditorOpen} onClose={() => setBriefEditorOpen(false)} />
+      <ShadowPreparationModal
+        open={shadowPreparationOpen}
+        active={audioState?.shadowEnabled ?? false}
+        onClose={() => setShadowPreparationOpen(false)}
+        onStarted={(state) => {
+          setAudioState(state)
+          if (state.shadowEnabled) void window.raven.windowShowOverlay()
+        }}
+      />
 
       {showOverlayTour && (
         <div className="fixed inset-0 z-[300] bg-white">

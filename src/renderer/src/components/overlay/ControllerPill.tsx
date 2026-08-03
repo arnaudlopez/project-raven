@@ -218,7 +218,7 @@ export function ControllerPill({
         onClick={onToggleShadow}
         disabled={isStarting}
         onMouseEnter={(e) => showTooltip(
-          shadowEnabled ? `Désactiver le Mode Shadow (${shadowConnection})` : 'Activer le Mode Shadow',
+          shadowEnabled ? `Terminer le Mode Shadow (${shadowConnection})` : 'Préparer le Mode Shadow',
           e.currentTarget,
         )}
         onMouseLeave={clearTooltipHideTimer}
@@ -228,7 +228,7 @@ export function ControllerPill({
             : 'border-white/15 bg-gradient-to-b from-[#2e3039] to-[#272a31] text-white/90 hover:from-[#3a3d49] hover:to-[#343841]'
         }`}
         style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        aria-label={shadowEnabled ? 'Désactiver le Mode Shadow' : 'Activer le Mode Shadow'}
+        aria-label={shadowEnabled ? 'Terminer le Mode Shadow' : 'Préparer le Mode Shadow'}
         aria-pressed={shadowEnabled}
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">

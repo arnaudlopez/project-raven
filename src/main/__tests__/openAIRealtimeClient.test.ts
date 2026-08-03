@@ -164,6 +164,27 @@ describe('OpenAIRealtimeClient', () => {
     })
   })
 
+  it('activates live instruction updates only after session.updated', async () => {
+    await connect()
+    let settled = false
+    const updated = client.updateInstructions('Updated brief').then(() => { settled = true })
+    const event = JSON.parse(socket.sent.at(-1)!)
+    expect(event).toMatchObject({ type: 'session.update', session: { instructions: 'Updated brief' } })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    socket.message({ type: 'session.updated' })
+    await updated
+    expect(settled).toBe(true)
+  })
+
+  it('rejects the candidate instruction revision on a matching nested protocol error', async () => {
+    await connect()
+    const updated = client.updateInstructions('Rejected brief')
+    const event = JSON.parse(socket.sent.at(-1)!)
+    socket.message({ type: 'error', error: { event_id: event.event_id, message: 'Invalid instructions' } })
+    await expect(updated).rejects.toThrow('Invalid instructions')
+  })
+
   it('can explicitly commit a bounded audio fixture', async () => {
     await connect()
     client.commitAudio()

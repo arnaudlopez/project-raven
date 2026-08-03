@@ -1,8 +1,8 @@
 ---
 title: "Copilote de réunion temps réel"
 subtitle: "Blueprint produit et technique"
-version: "0.4"
-date: "2026-08-02"
+version: "0.5"
+date: "2026-08-03"
 ---
 
 BLUEPRINT PRODUIT & TECHNIQUE
@@ -11,9 +11,9 @@ BLUEPRINT PRODUIT & TECHNIQUE
 
 _Fork Project Raven macOS + OpenAI Realtime API, Shadow Agent audio-native, brief/RAG, enregistrement local et transcription finale différée_
 
-| Statut | Blueprint consolidé après audit du fork - version 0.4 |
+| Statut | Blueprint consolidé après audit du fork et cadrage des sessions Shadow configurables - version 0.5 |
 | --- | --- |
-| Date | 2 août 2026 |
+| Date | 3 août 2026 |
 | Audience | Produit, technique, design, partenaires et décideurs |
 | Décision proposée | Construire un copilote généraliste macOS, BYOK et OpenAI-only, avec Enregistrer et Mode Shadow réellement indépendants |
 
@@ -31,13 +31,15 @@ Le produit proposé est un copilote de réunion macOS, privé, généraliste et 
 
 ### Résultat utilisateur
 
-- Avant : cadrer l'objectif, l'agenda, l'identité opérationnelle de l'utilisateur et les documents utiles.
+- Avant : cliquer sur « Démarrer Shadow », vérifier ou personnaliser un mini-onboarding prérempli avec le brief, les participants, le profil du copilote, les objectifs des cartes et les documents utiles.
 
-- Au démarrage : choisir séparément Enregistrer et Activer le Mode Shadow ; les deux sont désactivés par défaut.
+- Au démarrage : confirmer séparément Enregistrer et le lancement de la session Shadow ; les deux restent désactivés par défaut et aucun audio ne part vers OpenAI avant la confirmation finale.
 
 - Pendant : voir plusieurs cartes actualisées - phrases à dire, réponses, questions, orientation et points de vigilance.
 
-- Après, si Enregistrer était actif : disposer de l'audio, d'un transcript différé, d'un résumé, des décisions et des actions.
+- Après toute session Shadow dont l'historique local était autorisé : retrouver la chronologie horodatée des cartes, leurs mises à jour et la configuration réellement utilisée.
+
+- Après, si Enregistrer était actif : disposer en plus de l'audio, d'un transcript différé, d'un résumé, des décisions et des actions.
 
 - Dans le temps : réutiliser l'historique des réunions via SuperMemory lorsque cette intégration sera activée.
 
@@ -50,6 +52,7 @@ Le produit proposé est un copilote de réunion macOS, privé, généraliste et 
 | Découplage | Enregistrement local, Shadow Agent et transcription différée sont indépendants. | Une panne d'API ne fait jamais perdre un enregistrement. |
 | Tableau vivant | Le coach ajoute, met à jour, priorise et retire plusieurs cartes simultanées. | Représentation fidèle d'une pensée en cours. |
 | Généraliste contextualisé | Le moteur reste commun ; le brief, le profil, l'agenda et le RAG portent la spécialisation. | Adaptation à plusieurs usages sans multiplier les produits verticaux. |
+| Exécution versionnée | Chaque lancement Shadow fige le brief et le profil utilisés, puis journalise explicitement leurs révisions en cours de réunion. | Historique explicable et reproductible sans altérer les sessions passées. |
 | OpenAI-only | Le MVP utilise exclusivement les primitives OpenAI : Realtime, function calling et transcription de fichiers. | Compatibilité vérifiée sur la technologie réellement choisie, sans fallback masquant les erreurs. |
 
 ## 2. Périmètre et hypothèses
@@ -62,9 +65,11 @@ Le produit proposé est un copilote de réunion macOS, privé, généraliste et 
 
 - Réunions individuelles ou à faible nombre de participants, avec distinction fiable entre micro et audio système sur macOS.
 
-- Brief manuel, IdentityProfile, agenda, documents de contexte et RAG local.
+- Brief narratif et structuré, IdentityProfile, participants, agenda, documents de contexte et propositions issues du RAG local.
 
-- Deux contrôles indépendants : Enregistrer et Activer le Mode Shadow.
+- Mini-onboarding Shadow prérempli, profil généraliste par défaut, objectifs de cartes configurables et validation avant envoi audio.
+
+- Deux contrôles indépendants : Enregistrer et Préparer/Démarrer le Mode Shadow.
 
 - Shadow Agent audio-native avec sorties texte uniquement dans un CoachBoard privé.
 
@@ -88,7 +93,7 @@ Le produit proposé est un copilote de réunion macOS, privé, généraliste et 
 
 - Transcript live et dépendances Deepgram, AssemblyAI, Recall ou autres providers dans le chemin actif.
 
-- Intégration SuperMemory en production, prévue comme extension ultérieure.
+- Intégration SuperMemory en production, prévue comme extension ultérieure derrière `KnowledgeProvider` ; le parcours de génération de brief accepte déjà un provider optionnel.
 
 > **Décision API au 2 août 2026**
 >
@@ -101,19 +106,19 @@ Le produit proposé est un copilote de réunion macOS, privé, généraliste et 
 - **Distribution** : BYOK. Le WebSocket Realtime est ouvert depuis le processus principal Electron avec la clé OpenAI de l'utilisateur.
 - **Providers** : OpenAI exclusivement dans les nouveaux parcours. Les providers Raven existants ne servent pas de fallback.
 - **Validation** : le spike et les tests d'intégration critiques utilisent la vraie OpenAI Realtime API, en plus des tests locaux déterministes.
-- **Contrôles** : l'ancien bouton Raven « Recording » ne conserve pas sa sémantique ; il est remplacé par Enregistrer et Mode Shadow.
+- **Contrôles** : l'ancien bouton Raven « Recording » ne conserve pas sa sémantique ; il est remplacé par Enregistrer et Préparer/Démarrer Shadow. Le premier clic ouvre la préparation et ne transmet aucun audio.
 
 ## 3. Parcours utilisateur
 
 | Moment | Action utilisateur | Comportement système | Artefact |
 | --- | --- | --- | --- |
-| Préparation | Créer la réunion, le brief et son profil. | Indexe les documents, initialise l'agenda et la position de l'utilisateur. | Brief versionné + contexte RAG. |
-| Choix | Activer Enregistrer et/ou Mode Shadow. | Affiche deux consentements et deux indicateurs indépendants. | ConsentEvent horodaté. |
-| Démarrage | Commencer la réunion. | Route l'audio uniquement vers les pipelines explicitement activés. | Session locale et/ou ShadowSession. |
+| Préparation Shadow | Cliquer sur « Démarrer Shadow ». | Ouvre un mini-onboarding prérempli ; propose éventuellement un brief RAG sourcé sans encore capter ni transmettre d'audio. | Brouillon de `ShadowRunConfig`. |
+| Validation | Vérifier ou modifier brief, participants, mission du copilote, politiques de cartes et rétention. | Valide les champs, montre les sources et crée une révision immuable de configuration. | `ShadowConfigRevision` + consentement. |
+| Démarrage | Confirmer « Lancer Shadow » et/ou activer Enregistrer séparément. | Route l'audio uniquement vers les pipelines explicitement activés. | `ShadowRun` et/ou session d'enregistrement. |
 | Réunion | Conduire la discussion normalement. | Maintient le contexte audio, l'état de réunion et les cartes du coach. | MeetingState + CoachFrames. |
-| CoachBoard | Lire, épingler, ignorer ou demander une analyse. | Ajoute, actualise, retire et priorise plusieurs cartes. | CoachCard + feedback. |
-| Fin | Arrêter chaque mode ou terminer la réunion. | Ferme le Shadow Agent ; finalise l'audio si Enregistrer était actif. | Audio conditionnel + journal. |
-| Suivi | Exporter ou partager. | Transcrit l'audio final puis produit résumé, décisions et actions. | Pack post-meeting conditionnel. |
+| CoachBoard | Lire, épingler, ignorer, demander une analyse ou ajuster le copilote. | Ajoute, actualise, retire et priorise les cartes ; une modification crée une nouvelle révision applicable aux générations suivantes. | `CoachCardEvent` + feedback + révision. |
+| Fin Shadow | Cliquer sur « Terminer Shadow ». | Coupe immédiatement l'envoi audio Realtime, clôt le journal et laisse l'enregistrement continuer s'il est actif. | `ShadowRun` terminé + historique textuel. |
+| Suivi | Ouvrir la session dans l'historique, exporter ou supprimer. | Affiche brief, profil utilisé et chronologie des cartes ; ajoute transcript et pack seulement si Enregistrer était actif. | Historique Shadow + pack conditionnel. |
 
 ## 4. Architecture cible
 
@@ -175,11 +180,15 @@ Figure 1 - Architecture logique et séparation des responsabilités
 | RealtimeAudioAdapter | Réordonne, mélange et resample le PCM 16 kHz vers le PCM 24 kHz attendu par la session. | AudioFrame micro/système | Chunks Realtime chronologiques |
 | RecordingService | Écriture locale crash-safe des pistes et du mix. | PCM micro/système | AudioAsset + manifest |
 | BriefService | Valide et versionne le cadrage de réunion. | Formulaire + agenda | MeetingBrief |
+| BriefComposer | Produit un brouillon sourcé depuis le profil par défaut, une session précédente ou un `KnowledgeProvider`, sans écraser les données explicites. | Intent utilisateur + KnowledgeChunk[] | BriefProposal |
+| ShadowProfileService | Valide et versionne les profils réutilisables du copilote et les politiques de cartes. | Paramétrage utilisateur | ShadowProfile |
+| ShadowRunService | Pilote le mini-onboarding, les transitions d'état, les snapshots de configuration et la fin indépendante de Shadow. | Brief + profil + consentement | ShadowRun + ShadowConfigRevision |
 | KnowledgeProvider | Recherche de contexte avec provider local puis SuperMemory. | Requête + filtres | KnowledgeChunk[] |
 | MeetingStateStore | État compact : sujet, positions, agenda, décisions et questions. | Audio events + brief | MeetingState |
 | OpenAIRealtimeClient | Maintient la connexion Realtime GA vers `gpt-realtime-2.1` et traite les événements client/serveur. | PCM + configuration | Événements Realtime |
 | ShadowOrchestrator | Attend un tour audio validé, lance et annule les réponses hors bande, associe chaque résultat au bon tour. | Événements Realtime + état | GhostReply + CoachFrame |
 | CoachBoardStore | Réconcilie plusieurs cartes par identifiant, priorité et durée de vie. | CoachFrame | CoachCard[] |
+| CoachJournalRepository | Persiste de façon idempotente les créations, révisions et actions utilisateur sur les cartes. | CoachFrame + feedback | CoachCardEvent[] |
 | OpenAIFileTranscription | Transcrit les fichiers finalisés après la réunion avec `gpt-transcribe`. | AudioAsset[] | FinalTranscript |
 | PostMeetingProcessor | Génère le pack final lorsque des pistes enregistrées existent. | Audio + transcript final | Résumé + exports |
 
@@ -189,6 +198,7 @@ Figure 1 - Architecture logique et séparation des responsabilités
 
 | Bloc | Champs principaux | Usage par le Shadow Agent |
 | --- | --- | --- |
+| Brief narratif | Situation, interlocuteurs, enjeu, posture attendue et garde-fous en langage naturel. | Donne le cadrage global sans obliger l'utilisateur à le disperser entre les champs structurés. |
 | Objectif | But principal, résultat minimal, définition de succès. | Évalue chaque intervention depuis ce résultat attendu. |
 | IdentityProfile | Rôle, autorité, intérêts, contraintes, ton et engagements interdits. | Adopte explicitement la position de l'utilisateur. |
 | Agenda | Points ordonnés, durée, décision attendue, statut. | Suit la progression et propose les transitions. |
@@ -220,7 +230,179 @@ CompositeProvider     // fusion, scoring et déduplication
 4. Ne jamais laisser un souvenir récupéré contredire le brief explicite sans signaler le conflit.
 5. Après le meeting, n'ingérer que les faits consolidés : décisions, actions, résumés validés et liens vers les sources.
 
-## 6. Audio, consentements, enregistrement et transcription
+### Composition automatique du brief
+
+`BriefComposer` peut préremplir le brief à partir du profil généraliste, de la dernière configuration choisie et de résultats `KnowledgeProvider`. Une intégration SuperMemory future utilise ce même contrat et ne change ni l'interface ni le cycle de vie Shadow.
+
+Chaque champ proposé porte `value`, `sources`, `confidence` et `generatedAt`. L'interface distingue visuellement une proposition non confirmée d'une valeur explicite. L'ordre de priorité est immuable : modification manuelle confirmée, configuration de la session précédente explicitement réutilisée, proposition RAG sourcée, valeur généraliste par défaut. Aucune récupération mémoire ne modifie silencieusement une session `RUNNING`.
+
+## 6. Tranche technique - Session Shadow configurable et historisée
+
+### Objectif et limites de la tranche
+
+Cette tranche remplace le simple interrupteur Shadow par une exécution préparée, versionnée et clôturable. Elle couvre le mini-onboarding, le brief narratif, les profils réutilisables, les objectifs de cartes, les ajustements en direct et l'historique local des recommandations. Elle ne rend pas SuperMemory obligatoire, ne crée pas de transcript live et ne modifie pas l'indépendance entre Shadow et Enregistrer.
+
+Le bouton principal possède deux états utilisateur : « Préparer et démarrer Shadow » lorsque Shadow est inactif, puis « Terminer Shadow » lorsqu'il est actif. Ouvrir ou fermer le mini-onboarding n'est pas un consentement et ne doit ni démarrer la capture pour Shadow, ni ouvrir le WebSocket, ni envoyer d'audio. Seule la confirmation finale crée le `ConsentEvent` et active la route Shadow.
+
+### Parcours du mini-onboarding
+
+Le mini-onboarding est une feuille unique à divulgation progressive plutôt qu'un tunnel obligatoire en plusieurs écrans. Avec le profil généraliste valide, l'utilisateur doit pouvoir lancer Shadow en deux actions au maximum : ouvrir, puis confirmer. Les sections détaillées restent modifiables avant confirmation.
+
+| Section | Contenu | Valeur par défaut |
+| --- | --- | --- |
+| Brief | Brief narratif, objectif, succès, participants et agenda. | Profil généraliste, dernière session réutilisée sur action explicite ou proposition RAG clairement marquée. |
+| Copilote | Mission, style, points à surveiller, interdictions et densité. | Aider l'utilisateur à comprendre, répondre, questionner et avancer sans inventer. |
+| Cartes | Types activés, libellé, objectif, déclencheur, priorité, maximum et exemple. | Politique généraliste ci-dessous. |
+| Données | Envoi audio OpenAI, conservation locale du journal de cartes et état indépendant d'Enregistrer. | Shadow off jusqu'à confirmation ; historique de cartes local activé et révocable ; aucun audio conservé par implication. |
+
+Les propositions automatiques affichent leur provenance. Une action « Générer depuis mes connaissances » reste disponible même lorsqu'aucun provider externe n'est configuré ; elle utilise alors le corpus local. Une erreur RAG conserve le profil généraliste et ne bloque pas le démarrage.
+
+### États et transitions
+
+```text
+IDLE -> DRAFT -> READY -> STARTING -> RUNNING -> ENDING -> ENDED
+                   |          |          |          |
+                   +-> IDLE   +-> ERROR  +-> INTERRUPTED
+```
+
+| État | Signification | Transitions autorisées |
+| --- | --- | --- |
+| IDLE | Aucun brouillon ni envoi Shadow actif. | Ouvrir la préparation. |
+| DRAFT | Le mini-onboarding est ouvert ou sauvegardé sans confirmation. | Modifier, abandonner ou valider. |
+| READY | La configuration est valide et prête à être figée. | Confirmer le lancement ou revenir à DRAFT. |
+| STARTING | Consentement écrit, configuration figée, connexion Realtime en cours. | RUNNING ou ERROR avec route audio fermée. |
+| RUNNING | Audio éphémère routé vers OpenAI et coaching actif. | Réviser la configuration ou terminer Shadow. |
+| ENDING | Envoi audio coupé, réponses en vol annulées, journal en cours de flush. | ENDED ou INTERRUPTED si la clôture est incomplète. |
+| ENDED | Session immutable consultable dans l'historique. | Suppression ou export ; jamais reprise dans le même run. |
+| INTERRUPTED | Crash ou arrêt non propre détecté. | Récupération et clôture au prochain lancement. |
+
+`ERROR` avant `RUNNING` ne doit jamais laisser la route Shadow active. `INTERRUPTED` ne signifie pas que l'enregistrement a échoué : les deux cycles restent indépendants.
+
+### Contrats de données cibles
+
+```text
+type CoachCardType =
+  SAY_NOW | ANSWER | ASK | STEER | WATCH | CONTEXT | NEXT
+
+ShadowProfile {
+  id, version, revision, name, mission, style,
+  watchFor[], forbiddenBehaviors[], cardPolicies[],
+  isDefault, createdAt, updatedAt
+}
+
+CoachCardPolicy {
+  id, type, label, enabled, objective, trigger,
+  instructions, priority, maxActive, example
+}
+
+ShadowRun {
+  id, meetingSessionId, status, recordingEnabledAtStart,
+  retainCoachHistory, startedAt, endedAt, interruptedAt
+}
+
+ShadowConfigRevision {
+  id, runId, revision, source,
+  meetingBriefSnapshot, shadowProfileSnapshot,
+  createdAt, effectiveFromGeneration
+}
+
+CoachCardEvent {
+  id, runId, configRevision, turnId, generation,
+  cardId, cardType, eventType, text, rationale,
+  evidence[], priority, confidence,
+  generatedAt, displayedAt, userActionAt
+}
+```
+
+`eventType` accepte `CREATED`, `UPDATED`, `RESOLVED`, `REMOVED`, `EXPIRED`, `PINNED`, `UNPINNED` et `IGNORED`. Les identifiants machine et les types restent stables même si l'utilisateur personnalise le libellé affiché. Toute révision en cours de réunion reçoit un nouveau numéro et ne s'applique qu'à partir de `effectiveFromGeneration`; elle ne réécrit jamais les événements passés.
+
+`MeetingBrief` passe en version 2 avec un champ `narrative`. La migration v1 vers v2 initialise `narrative` à partir des champs existants sans inventer de participants. Les briefs v1 restent lisibles ; toute sauvegarde ultérieure produit une v2.
+
+### Politique généraliste par défaut
+
+Le plafond global reste fixé à sept cartes actives. Les maxima par type sont des contraintes secondaires : le coach priorise les cartes les plus utiles lorsque leur somme dépasse ce plafond.
+
+| Type | Actif par défaut | Objectif généraliste |
+| --- | --- | --- |
+| SAY_NOW | Oui | Fournir une formulation courte immédiatement prononçable par l'utilisateur. |
+| ANSWER | Oui | Préparer une réponse factuelle et prudente à une question ou objection entendue. |
+| ASK | Oui | Faire émerger besoin, critères de succès, contraintes et décision. |
+| STEER | Non | Proposer une transition ou une clôture lorsque l'utilisateur l'active. |
+| WATCH | Oui | Signaler risque, contradiction, ambiguïté ou engagement hors mandat. |
+| CONTEXT | Conditionnel | Rappeler uniquement un fait sourcé du brief ou du RAG. |
+| NEXT | Oui | Proposer la prochaine action utile pour faire avancer la réunion. |
+
+Une politique désactivée ne doit produire aucune carte correspondante. Une politique personnalisée est compilée comme instruction de coaching ; elle ne modifie pas le schéma JSON de `publish_coach_frame`. Les textes libres sont bornés, normalisés et validés dans le processus principal avant toute injection dans la session Realtime.
+
+### Compilation et mise à jour Realtime
+
+`compileStableMeetingInstructions` devient un compilateur pur recevant `MeetingBrief`, `ShadowProfile` et la révision active des `CoachCardPolicy`. Il assemble dans cet ordre : invariants de sécurité, brief narratif explicite, identité et participants, mission du copilote, politiques de cartes actives, contexte RAG sourcé. Les garde-fous système ne sont jamais remplaçables par un champ utilisateur ou un souvenir.
+
+Au lancement, la révision 1 est stockée avant l'ouverture du WebSocket. En cours de réunion, une modification validée crée d'abord une `ShadowConfigRevision` candidate, puis envoie `session.update` avec un `event_id` unique et les nouvelles instructions. La révision ne devient active qu'après `session.updated` ; `effectiveFromGeneration` désigne alors la prochaine génération créée. Les cartes déjà visibles restent inchangées jusqu'à la prochaine `CoachFrame`. Si un événement `error` corrélé au même `event_id` est reçu ou si l'acquittement expire, la révision est marquée non appliquée et l'interface conserve la dernière révision active.
+
+### IPC et frontière de confiance
+
+Le renderer ne reçoit jamais la clé OpenAI et ne pilote pas directement `OpenAIRealtimeClient`. Les handlers principaux sont validés et exposent une surface étroite :
+
+```text
+shadowProfiles:list|get|save|duplicate
+shadowPreparation:createDraft|composeBrief|validate|discard
+shadowRuns:start|updateConfig|end|get|getEvents
+shadowRuns:delete|export
+```
+
+Les événements renderer sont `shadow:run-state`, `shadow:config-applied`, `shadow:coach-frame` et `shadow:history-degraded`. Les payloads inconnus, types de cartes invalides, chaînes hors limites, révisions incohérentes et transitions d'état illégales sont rejetés dans le processus principal.
+
+### Persistance et historique des sessions
+
+La base SQLite existante reste l'index de l'historique. Une migration additive crée `shadow_profiles`, `shadow_runs`, `shadow_config_revisions` et `coach_card_events`, avec clés étrangères vers `sessions`, suppression en cascade et index sur `(run_id, generated_at)` et `(run_id, generation)`. Le journal est append-only et les insertions sont idempotentes afin qu'un événement Realtime rejoué ne crée pas de doublon.
+
+La page de session ajoute un onglet « Coaching » contenant la chronologie exacte des cartes et actions utilisateur, puis des onglets « Brief utilisé » et « Configuration du copilote ». Chaque ligne montre au minimum l'heure locale, le type, le texte généré, la justification ou provenance disponible, l'état et la révision de configuration. Les filtres portent sur type, état et plage horaire.
+
+Lorsque `retainCoachHistory=false`, seuls le consentement, les temps de début/fin, l'état et les métriques non textuelles sont conservés. Lorsque Shadow est actif sans Enregistrer, l'historique peut contenir les sorties textuelles du coach, mais aucun `AudioAsset`, transcript ou contenu textuel des paroles entendues. `turnId` et `source_hint` permettent la corrélation technique sans conserver l'énoncé. Associer une carte à la citation exacte d'un interlocuteur exige un consentement de conservation textuelle distinct, hors de cette tranche.
+
+Terminer Shadow coupe d'abord la route audio et ferme le WebSocket, puis flush le journal. Une erreur de persistance signale « historique dégradé » sans réactiver l'audio ni arrêter une éventuelle route Enregistrer. Au redémarrage, tout run `STARTING`, `RUNNING` ou `ENDING` orphelin passe à `INTERRUPTED`, reçoit un `endedAt` de récupération et devient consultable.
+
+### Plan de migration fonctionnelle
+
+1. Introduire les types versionnés, validateurs et migrations SQLite sans modifier le bouton actuel.
+2. Migrer `MeetingBrief` v1 vers v2 et ajouter le brief narratif au formulaire existant.
+3. Ajouter le profil généraliste et l'éditeur de politiques de cartes.
+4. Remplacer l'activation immédiate par le mini-onboarding ; conserver un démarrage en deux actions avec les valeurs par défaut.
+5. Compiler brief et politiques dans les instructions Realtime, puis permettre les révisions en cours de run.
+6. Journaliser les événements et ajouter l'onglet Coaching à l'historique des sessions.
+7. Ajouter `BriefComposer` sur `LocalRagProvider`, puis brancher ultérieurement `SuperMemoryProvider` sans changer les contrats UI.
+
+Chaque étape doit être livrable derrière un flag local jusqu'au gate d'intégration. Le format actuel de `meeting-brief.json` doit être sauvegardé ou migré atomiquement ; aucune donnée utilisateur existante ne peut être perdue.
+
+### Plan de tests de la tranche
+
+| ID | Niveau | Vérification attendue |
+| --- | --- | --- |
+| ST-01 | Unitaire | Le profil généraliste est valide, respecte le plafond de sept cartes et permet un démarrage sans saisie. |
+| ST-02 | Unitaire | La migration MeetingBrief v1 vers v2 préserve tous les champs et initialise le narratif sans inventer de faits. |
+| ST-03 | Unitaire | Le compilateur inclut brief, participants et politiques actives, exclut les politiques désactivées et place les garde-fous en priorité. |
+| ST-04 | Unitaire | Une valeur manuelle confirmée gagne sur session précédente, RAG et défaut ; chaque proposition conserve sa provenance. |
+| ST-05 | Unitaire | La machine d'état rejette les transitions illégales et ferme la route audio sur toute erreur avant RUNNING. |
+| ST-06 | Unitaire | Une révision live ne devient active qu'après `session.updated`, reçoit le bon `effectiveFromGeneration` et ne modifie aucun événement historique antérieur. |
+| ST-07 | Unitaire | Le journal déduplique un événement rejoué et conserve l'ordre CREATED, UPDATED, puis RESOLVED ou REMOVED. |
+| ST-08 | Intégration IPC | Ouvrir, modifier ou abandonner le mini-onboarding ne démarre ni capture Shadow, ni WebSocket, ni trafic OpenAI. |
+| ST-09 | Intégration Realtime mock | Confirmer crée consentement, run et révision avant l'envoi du premier chunk audio. |
+| ST-10 | Intégration Realtime mock | Une politique désactivée n'apparaît pas ; une modification d'objectif acquittée affecte les générations suivantes sans effacer immédiatement le tableau, tandis qu'une erreur corrélée conserve l'ancienne révision. |
+| ST-11 | Intégration modes | Terminer Shadow coupe l'envoi OpenAI immédiatement mais laisse RecordingService actif et son fichier lisible. |
+| ST-12 | Intégration confidentialité | Un run Shadow-only historisé ne crée aucun audio, transcript ou texte des paroles ; un run éphémère ne persiste aucun texte de carte. |
+| ST-13 | Base de données | Migration additive, round-trip, index, reprise après crash, idempotence et suppression en cascade d'une session complète. |
+| ST-14 | UI composant | Le mini-onboarding se lance en deux actions avec les défauts, reste navigable au clavier et annonce erreurs et provenance aux technologies d'assistance. |
+| ST-15 | UI composant | L'éditeur permet activer, désactiver, renommer et orienter chaque carte, avec validation des maxima et aperçu. |
+| ST-16 | UI intégrée | L'historique restitue tous les événements dans l'ordre, avec timestamp, texte, état et révision ; filtres et suppression fonctionnent. |
+| ST-17 | RAG déterministe | Le corpus local produit un brouillon sourcé ; une erreur provider conserve les valeurs par défaut et n'empêche pas le lancement. |
+| ST-18 | Live opt-in OpenAI | Sur un extrait audio non sensible, la vraie API respecte brief et politiques actives, reste OOB texte-only et publie au plus sept cartes. |
+| ST-19 | Performance | La compilation et la persistance n'ajoutent pas plus de 100 ms au démarrage local ni de régression mesurable au premier delta et à la frame complète. |
+| ST-20 | Package macOS | Le package signé conserve les autorisations, récupère un run interrompu et affiche son historique après relance. |
+
+Le gate de sortie exige TypeScript, lint, tests complets, migrations sur base vide et base existante, build/package macOS, smoke AEC, test de confidentialité Shadow-only et test Realtime live opt-in. Aucun test mock ne peut à lui seul valider la compatibilité des politiques de cartes avec `gpt-realtime-2.1`.
+
+## 7. Audio, consentements, enregistrement et transcription
 
 ### Combinaisons de modes
 
@@ -303,7 +485,7 @@ Dans ce blueprint, « offline » signifie **différé après le meeting**, et no
 | Sortie | Interims et segments finals. | Transcript réconcilié, ponctué et horodaté. |
 | Usage | Accessibilité ou diagnostics futurs. | Résumé, décisions, actions, recherche et partage. |
 
-## 7. Shadow Agent temps réel
+## 8. Shadow Agent temps réel
 
 ### Choix OpenAI exact
 
@@ -379,11 +561,11 @@ La clé du test provient du coffre applicatif ou d'une variable d'environnement 
 2. OpenAI signale le début et la fin d'une prise de parole avec `input_audio_buffer.speech_started` et `input_audio_buffer.speech_stopped`.
 3. Le VAD valide le tour ; OpenAI émet `input_audio_buffer.committed`, puis crée l'item audio correspondant dans la conversation de session.
 4. L'orchestrateur attend `conversation.item.done` afin d'être certain que le nouveau tour est disponible dans le contexte.
-5. Il annule les réponses devenues obsolètes avec `response.cancel`, puis lance deux `response.create` hors bande associés au même `turn_id`.
+5. Il invalide uniquement une formulation `ghost_reply` encore incomplète et devenue imprononçable, puis lance deux `response.create` hors bande associés au même `turn_id`. Une `coach_frame` déjà demandée continue jusqu'à son update afin de ne pas affamer le CoachBoard lors d'un échange rapide.
 6. La lane `ghost_reply` streame immédiatement une formulation que l'utilisateur pourrait dire, via `response.output_text.delta`.
 7. En parallèle, la lane `coach_frame` appelle `publish_coach_frame` ; les arguments sont reçus avec `response.function_call_arguments.delta`, puis validés à la fin de la réponse.
 8. Le CoachBoard réconcilie les cartes. Les deux réponses restent hors de la conversation Realtime grâce à `conversation: "none"`.
-9. Si une nouvelle prise de parole commence avant la fin des générations, l'orchestrateur annule les réponses périmées et ignore tout événement dont le `turn_id` ou la génération n'est plus courant.
+9. Si une nouvelle prise de parole commence, l'ancien CoachBoard reste affiché. Les `coach_frame` en vol peuvent terminer ; une frame arrivée après une génération déjà publiée plus récente est ignorée par le store. Seule la lane rapide devenue obsolète est annulée, et le prochain tour produit une mise à jour par identifiants de cartes stables.
 
 ### Deux lanes de réponse hors bande
 
@@ -483,11 +665,15 @@ publish_coach_frame({
 
 - Identifiants stables pour mettre à jour une carte au lieu de la répéter.
 
+- Chaque `CoachFrame` constitue le snapshot complet des recommandations actuelles : l'ancien tableau reste affiché pendant le calcul, puis les cartes non épinglées absentes de la nouvelle frame sont retirées atomiquement. Les cartes épinglées survivent par choix explicite de l'utilisateur.
+
 - Plusieurs cartes simultanées et de types différents sont autorisées.
 
 - Une carte peut être ajoutée, révisée, résolue, retirée ou expirée.
 
 - Priorité, fraîcheur et espace disponible déterminent l'ordre, pas l'existence de la pensée.
+
+- Le moteur peut produire jusqu'à sept cartes utiles. L'overlay utilise l'espace disponible, affiche les textes sans troncature et adopte une grille adaptative ; le défilement reste seulement un repli lorsque la totalité des cartes dépasse la hauteur de l'écran.
 
 - Une demande manuelle lance une réponse hors bande prioritaire, peut utiliser `reasoning: medium` et annule une analyse obsolète de la même lane.
 
@@ -495,22 +681,28 @@ publish_coach_frame({
 
 - Le feedback porte sur l'utilité, le timing, l'exactitude et la formulation de chaque carte.
 
-## 8. État et modèle de données
+## 9. État et modèle de données
 
 | Entité | Champs essentiels | Rôle |
 | --- | --- | --- |
 | MeetingSession | id, status, recording_enabled, shadow_enabled | Racine et modes actifs. |
 | ConsentEvent | mode, enabled, timestamp, disclosure_version | Preuve des choix utilisateur. |
-| MeetingBrief | objective, outcomes, participants, identity_profile, version | Cadrage et position utilisateur. |
+| MeetingBrief | narrative, objective, outcomes, participants, identity_profile, version | Cadrage narratif et structuré de la réunion. |
+| BriefProposal | fields, sources, confidence, generated_at, status | Brouillon RAG révisable, jamais prioritaire sur une valeur confirmée. |
+| ShadowProfile | mission, style, watch_for, forbidden_behaviors, card_policies, revision | Configuration réutilisable du comportement du copilote. |
+| CoachCardPolicy | type, label, objective, trigger, instructions, priority, max_active, enabled | Objectif configurable d'une famille de cartes. |
 | AgendaItem | order, title, time_budget, expected_decision, status | Progression et dérive. |
 | AudioFrame | source, captured_at_monotonic_ms, sequence, format, sample_rate, channels, data | Unité éphémère de capture et de routage ; non persistée par défaut. |
 | AudioAsset | track, path, codec, duration, checksum, consent_event_id | Créé uniquement si Enregistrer est actif. |
 | ShadowSession | model, session_id, transport, vad_config, started_at, rotate_at, ended_at | Session OpenAI Realtime et rotation avant 60 minutes. |
+| ShadowRun | meeting_session_id, status, retain_coach_history, started_at, ended_at | Exécution utilisateur englobant préparation, connexion(s) Realtime et historique. |
+| ShadowConfigRevision | run_id, revision, brief_snapshot, profile_snapshot, effective_from_generation | Configuration exacte appliquée à une portion du run. |
 | RealtimeTurn | item_id, source_hint, started_at, committed_at, status | Tour audio réellement validé par l'API. |
 | ShadowResponse | response_id, turn_id, generation, lane, status, first_delta_at | Corrélation, latence et annulation des réponses hors bande. |
 | MeetingStateSnapshot | topic, agenda, positions, decisions, questions, version | Contexte compact du Shadow Agent. |
 | CoachFrame | turn_id, generation, summary, topic, agenda_status, created_at | Actualisation cohérente du tableau. |
 | CoachCard | id, type, text, priority, evidence, status, expires_at | Élément vivant et traçable. |
+| CoachCardEvent | run_id, card_id, event_type, generation, config_revision, generated_at, displayed_at | Journal append-only des recommandations et actions utilisateur. |
 | FinalTranscript | openai_model=`gpt-transcribe`, path, timestamps, speakers, created_at | Transcript OpenAI différé issu des pistes finales. |
 | MeetingArtifact | kind, path, mime, created_at, version | Exports et livrables. |
 | KnowledgeLink | provider, external_id, scope, synced_at | Pont futur vers SuperMemory. |
@@ -522,11 +714,12 @@ meeting/
   meeting.json + consents.json
   audio/{microphone,system,mixed}.m4a   # si Enregistrer
   transcript/final.{json,md}            # différé
-  shadow/frames.jsonl                   # si rétention autorisée
-  summary.md + actions.json
+  shadow/run.json                       # snapshot et révisions si Shadow
+  shadow/events.jsonl                   # si historique textuel autorisé
+  summary.md + actions.json             # seulement lorsque les sources nécessaires existent
 ```
 
-## 9. Résilience, sécurité et confidentialité
+## 10. Résilience, sécurité et confidentialité
 
 | Risque | Prévention | Comportement de repli | Signal utilisateur |
 | --- | --- | --- | --- |
@@ -539,6 +732,8 @@ meeting/
 | Crash application | Chunks, manifest et fsync. | Récupération au prochain lancement. | Session récupérée. |
 | Prompt injection | Audio et contenus RAG traités comme données, outils limités. | Rejeter les appels invalides. | Journal d'incident interne. |
 | Données sensibles | Deux consentements, chiffrement et rétention explicite. | Couper séparément Enregistrer ou Shadow. | Deux indicateurs visibles. |
+| Historique Shadow indisponible | Écritures SQLite idempotentes et état de santé du journal. | Continuer le coaching sans prétendre que les cartes seront conservées. | Badge Historique dégradé. |
+| Brief RAG erroné | Provenance par champ et validation humaine. | Revenir au profil généraliste ou aux valeurs confirmées. | Brouillon marqué À vérifier. |
 | Coffre macOS indisponible | Vérification `safeStorage` avant sauvegarde BYOK. | Refuser la persistance et demander une clé de session non stockée. | Erreur explicite, jamais de fallback en clair. |
 | Régression de dépendances | Audit du lockfile et mises à jour non forcées vérifiées. | Bloquer le packaging sur toute vulnérabilité critique. | Rapport de sécurité CI. |
 
@@ -550,6 +745,8 @@ meeting/
 
 - Expliquer clairement que le Mode Shadow transmet de l'audio à l'OpenAI Realtime API.
 
+- Expliquer séparément que la conservation du journal stocke les sorties textuelles du coach, même lorsque l'audio n'est pas enregistré.
+
 - Consentement conforme aux règles applicables avant tout enregistrement persistant.
 
 - Aucun AudioAsset ni transcript final n'est créé lorsque Enregistrer est resté désactivé.
@@ -560,11 +757,13 @@ meeting/
 
 - Configuration claire de rétention, suppression et export des CoachFrames et artefacts.
 
+- Suppression en cascade du run, de ses révisions et de tous les événements de cartes depuis l'historique de la session.
+
 - Journal des sessions OpenAI ayant reçu de l'audio, du texte ou des documents, selon la politique choisie.
 
 - Possibilité de désactiver captures d'écran, RAG externe et ingestion mémoire.
 
-## 10. Plan de réalisation
+## 11. Plan de réalisation
 
 | Lot | Objectif | Livrables | Critère de sortie |
 | --- | --- | --- | --- |
@@ -574,10 +773,11 @@ meeting/
 | WP3 - RecordingService | Ajouter le véritable enregistrement local indépendant. | Pistes micro/système, mix, manifest, fsync, récupération et suppression. | Audio récupérable malgré panne réseau ou Shadow. |
 | WP4 - Brief & RAG | Cadrer l'adaptation généraliste de l'agent. | IdentityProfile, agenda, UI, LocalRagProvider et scénarios multi-usages. | Le même moteur adopte correctement plusieurs contextes sans logique verticale. |
 | WP5 - CoachBoard | Afficher plusieurs réponses et pensées actualisables. | Lane `coach_frame`, function calling, cartes, réconciliation et feedback. | Réponse principale immédiate puis frame complète démontrées sur API réelle. |
+| WP5A - Shadow Run configurable | Transformer le toggle en session préparée, versionnée et historisée. | Mini-onboarding, brief narratif, ShadowProfile, politiques de cartes, révisions live, journal SQLite et onglet Coaching. | Gate ST-01 à ST-20 vert, dont confidentialité Shadow-only, package macOS et Realtime live. |
 | WP6 - Post-meeting OpenAI | Produire un pack final depuis l'audio enregistré. | `gpt-transcribe`, réconciliation des pistes, résumé, actions et exports. | Pack créé uniquement si Enregistrer était actif. |
 | WP7 - SuperMemory | Créer la continuité inter-réunions. | Provider search/ingest, scopes, consentement et sync. | Rappel utile sans fuite entre espaces. |
 
-## 11. Critères d'acceptation du MVP
+## 12. Critères d'acceptation du MVP
 
 | ID | Critère | Vérification |
 | --- | --- | --- |
@@ -609,8 +809,19 @@ meeting/
 | AC-26 | L'audit de dépendances ne contient aucune vulnérabilité critique. | `npm audit --audit-level=critical`. |
 | AC-27 | Aucun provider alternatif ne masque une erreur OpenAI dans le MVP. | Test de panne OpenAI et inspection des connexions sortantes. |
 | AC-28 | Le même moteur s'adapte à plusieurs formats de réunion. | Scénarios contrôlés vente, entretien et projet via des briefs distincts. |
+| AC-29 | Cliquer sur Démarrer Shadow ouvre la préparation sans capter ni transmettre d'audio. | Test IPC, capture et inspection réseau avant confirmation. |
+| AC-30 | Le profil généraliste permet de lancer Shadow en deux actions sans saisie obligatoire. | Test UI sur installation neuve et profil intact. |
+| AC-31 | Le brief narratif, les participants et la mission du copilote sont visibles, modifiables et figés dans la première révision du run. | Round-trip UI, IPC et base de données. |
+| AC-32 | Chaque type de carte peut être activé, désactivé et orienté par un objectif explicite. | Scénarios prompts et frames avec deux politiques opposées. |
+| AC-33 | Une modification live ne s'applique qu'aux générations suivantes et ne supprime pas le tableau courant pendant le calcul. | Test de révision et de génération corrélées. |
+| AC-34 | Terminer Shadow clôt son flux et son historique sans arrêter un enregistrement actif. | Test intégré des cycles indépendants. |
+| AC-35 | L'historique restitue les créations, mises à jour et actions de cartes avec timestamp et révision exacts. | Test round-trip puis relance de l'application. |
+| AC-36 | Un run Shadow-only ne conserve ni audio, ni transcript, ni paroles entendues ; le journal de cartes respecte son option de rétention. | Audit DB, fichiers et contenu après les deux politiques. |
+| AC-37 | Un brief proposé par le RAG affiche ses sources et ne remplace jamais une valeur manuelle confirmée. | Provider déterministe avec conflit explicite. |
+| AC-38 | La suppression d'une session efface run, révisions, événements et liens mémoire associés. | Test de cascade SQLite et audit filesystem. |
+| AC-39 | La migration du brief v1 et de la base existante est sans perte et réexécutable. | Fixtures de versions précédentes et double exécution de migration. |
 
-## 12. Décisions actées et points à confirmer
+## 13. Décisions actées et points à confirmer
 
 ### Décisions actées
 
@@ -626,17 +837,25 @@ meeting/
 
 - Pas de transcription live dans le MVP ; `gpt-live-transcribe` reste une extension possible.
 
-- Remplacement du bouton Raven existant par deux contrôles indépendants Enregistrer et Mode Shadow.
+- Remplacement du bouton Raven existant par deux contrôles indépendants Enregistrer et Préparer/Démarrer Shadow.
+
+- Shadow est une exécution versionnée : mini-onboarding prérempli, confirmation explicite, révisions live et clôture indépendante.
+
+- Le brief narratif complète les champs structurés et peut être proposé par `KnowledgeProvider`, mais les valeurs manuelles confirmées restent prioritaires.
+
+- Les objectifs et libellés de cartes sont configurables dans un `ShadowProfile` sans rendre arbitraire le contrat machine `publish_coach_frame`.
+
+- L'historique textuel des cartes est local, visible dans chaque session, désactivable et distinct de l'enregistrement audio ou de la transcription.
 
 ### Points à confirmer
 
 - Nom produit à valider : Shadow Agent, Mode Shadow, Copilote fantôme ou autre.
 
-- État par défaut et formulation UX des deux consentements Enregistrer et Mode Shadow.
+- Copie exacte des libellés de consentement et de rétention dans le mini-onboarding.
 
 - Politique de conservation par défaut des pistes audio.
 
-- Politique de conservation des CoachFrames lorsque Enregistrer est désactivé.
+- Durée de conservation par défaut du journal de cartes local lorsqu'il est activé.
 
 - Formats d'export requis dès le MVP : Markdown, PDF, DOCX, JSON ou intégrations tierces.
 
@@ -648,11 +867,11 @@ meeting/
 
 > **Prochaine décision recommandée**
 >
-> Terminer WP0 sur macOS, puis construire un spike OpenAI Realtime minimal sur la vraie API : AudioFrame Raven horodatées, mix et resampling 24 kHz, `semantic_vad`, lane `ghost_reply` textuelle hors bande et mesure du premier delta. Ajouter ensuite `coach_frame`. Ce test doit valider la sensation de quasi temps réel avant d'élargir le produit.
+> Implémenter WP5A dans l'ordre du plan de migration de la section 6. Le premier gate porte sur les contrats, migrations et invariants « aucun audio avant confirmation » ; le dernier gate exige le parcours packagé complet et un test Realtime live montrant qu'une politique de carte personnalisée modifie réellement les recommandations sans dépasser sept cartes.
 
-## 13. Références
+## 14. Références
 
-Sources vérifiées lors du cadrage. État des informations externes : 2 août 2026.
+Sources vérifiées lors du cadrage, avec contrôle du cycle `session.update`/`session.updated` le 3 août 2026.
 
 - [Project Raven - dépôt GitHub](https://github.com/Laxcorp-Research/project-raven)
 

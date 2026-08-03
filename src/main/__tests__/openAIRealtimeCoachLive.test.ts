@@ -6,6 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OpenAIRealtimeClient, type RealtimeServerEvent } from '../realtime/openAIRealtimeClient'
 import { ShadowOrchestrator } from '../realtime/shadowOrchestrator'
 import type { CoachFrame } from '../realtime/coachTypes'
+import { compileStableMeetingInstructions } from '../meeting/briefService'
+import { createDefaultShadowProfile } from '../meeting/shadowProfileService'
+import { createDefaultMeetingBrief } from '../meeting/types'
 
 const apiKey = process.env.OPENAI_API_KEY?.trim() ?? ''
 const canRun = process.env.OPENAI_LIVE_TEST === '1' && Boolean(apiKey) && process.platform === 'darwin'
@@ -41,6 +44,13 @@ describe.skipIf(!canRun)('OpenAI Realtime coach live opt-in proof', () => {
     let coachAt = 0
     let ghostChars = 0
     let frame: CoachFrame | null = null
+    const brief = {
+      ...createDefaultMeetingBrief(),
+      narrative: 'Tu aides Arnaud, Product Manager, à clarifier une décision dont le budget et la date restent incertains.',
+      participants: [{ id: 'arnaud', name: 'Arnaud', role: 'Product Manager', interests: ['Clarifier la décision'] }],
+    }
+    const profile = createDefaultShadowProfile()
+    const compiled = compileStableMeetingInstructions(brief, profile)
     client.onEvent((event: RealtimeServerEvent) => {
       eventCounts.set(event.type, (eventCounts.get(event.type) ?? 0) + 1)
       if (event.type === 'error') protocolErrors.push(JSON.stringify(event.error ?? {}))
@@ -56,11 +66,12 @@ describe.skipIf(!canRun)('OpenAI Realtime coach live opt-in proof', () => {
       setTimeout(() => reject(new Error(`Coach live proof timed out; ghostChars=${ghostChars}; frame=${Boolean(frame)}; lanes=${responseModes.map((item) => item.lane).join(',') || 'none'}; events=${[...eventCounts.entries()].map(([type, count]) => `${type}:${count}`).join(',') || 'none'}; protocolErrors=${protocolErrors.length}`)), 40_000)
     })
     const orchestrator = new ShadowOrchestrator(client, {
-      buildGhostInstructions: () => 'Réponds en une phrase prononçable maintenant à la première personne, sans commentaire méta.',
+      buildGhostInstructions: () => `${compiled}\nRéponds en une phrase prononçable maintenant à la première personne, sans commentaire méta.`,
       buildCoachInstructions: (turnId, generation) => [
+        compiled,
         'Appelle obligatoirement publish_coach_frame, sans texte libre.',
         `Recopie exactement turnId=${turnId} et generation=${generation}.`,
-        'Utilise sourceHint=system, une date ISO valide et 2 à 4 cartes parmi SAY_NOW, ASK et WATCH, avec une expiration future.',
+        'Utilise sourceHint=system, une date ISO valide et au plus 7 cartes parmi les politiques actives, avec une expiration future. Ne produis jamais STEER, désactivé dans ce profil.',
       ].join('\n'),
       onGhostReplyDelta: (delta) => {
         firstGhostAt ||= Date.now()
@@ -93,6 +104,8 @@ describe.skipIf(!canRun)('OpenAI Realtime coach live opt-in proof', () => {
       expect(ghostChars).toBeGreaterThan(0)
       expect(frame).not.toBeNull()
       expect(frame!.cards.length).toBeGreaterThan(0)
+      expect(frame!.cards.length).toBeLessThanOrEqual(7)
+      expect(frame!.cards.every((card) => card.type !== 'STEER')).toBe(true)
       expect(firstGhostAt).toBeLessThanOrEqual(coachAt)
       expect(responseModes.map((item) => item.lane)).toEqual(expect.arrayContaining(['ghost_reply', 'coach_frame']))
       expect(responseModes.every((item) => item.conversation === undefined || item.conversation === 'none')).toBe(true)

@@ -66,6 +66,7 @@ export class OpenAIRealtimeClient {
   private state: RealtimeConnectionState = 'idle'
   private eventListeners = new Set<EventListener>()
   private stateListeners = new Set<StateListener>()
+  private instructionUpdatePending = false
   private diagnostics: RealtimeDiagnostics = {
     state: 'idle',
     audioChunksSent: 0,
@@ -233,6 +234,47 @@ export class OpenAIRealtimeClient {
   cancelResponse(responseId: string): void {
     if (!responseId) return
     this.sendEvent({ type: 'response.cancel', response_id: responseId })
+  }
+
+  updateInstructions(instructions: string): Promise<void> {
+    const value = instructions.trim()
+    if (!value) return Promise.reject(new Error('Les instructions Realtime ne peuvent pas être vides.'))
+    if (this.instructionUpdatePending) return Promise.reject(new Error('Une mise à jour Realtime est déjà en attente.'))
+    this.instructionUpdatePending = true
+    const eventId = `session-update-${this.now()}-${Math.random().toString(36).slice(2, 9)}`
+    return new Promise<void>((resolve, reject) => {
+      let settled = false
+      let timeout: ReturnType<typeof setTimeout> | null = null
+      const finish = (error?: Error): void => {
+        if (settled) return
+        settled = true
+        this.instructionUpdatePending = false
+        if (timeout) clearTimeout(timeout)
+        unsubscribe()
+        if (error) reject(error)
+        else resolve()
+      }
+      const unsubscribe = this.onEvent((event) => {
+        if (event.type === 'session.updated') finish()
+        if (event.type === 'error') {
+          const details = event.error && typeof event.error === 'object' ? event.error as Record<string, unknown> : event
+          if (details.event_id === eventId) {
+            const message = typeof details.message === 'string' ? details.message : 'La mise à jour Realtime a été rejetée.'
+            finish(new Error(message))
+          }
+        }
+      })
+      timeout = setTimeout(() => finish(new Error('La mise à jour Realtime n’a pas été acquittée.')), this.connectTimeoutMs)
+      try {
+        this.sendEvent({
+          event_id: eventId,
+          type: 'session.update',
+          session: { instructions: value },
+        })
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
   }
 
   onEvent(listener: EventListener): () => void {

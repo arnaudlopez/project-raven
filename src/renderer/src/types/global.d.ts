@@ -123,9 +123,10 @@ interface ShadowGhostDelta {
 }
 
 export interface MeetingBrief {
-  version: 1;
+  version: 2;
   id: string;
   revision: number;
+  narrative: string;
   objective: string;
   successDefinition: string;
   expectedOutcomes: string[];
@@ -141,13 +142,106 @@ export interface MeetingBrief {
   participants: Array<{ id: string; name: string; role: string; interests: string[] }>;
   questions: { required: string[]; preferred: string[]; forbidden: string[]; sensitive: string[] };
   context: { modeId: string | null; vocabulary: string[]; notes: string };
-  display: { density: 'compact' | 'balanced' | 'detailed'; enabledCardTypes: Array<'SAY_NOW' | 'ASK' | 'WATCH'>; retentionSeconds: number };
+  display: { density: 'compact' | 'balanced' | 'detailed'; enabledCardTypes: ShadowCoachCardType[]; retentionSeconds: number };
   updatedAt: string;
+}
+
+export type ShadowCoachCardType = 'SAY_NOW' | 'ANSWER' | 'ASK' | 'STEER' | 'WATCH' | 'CONTEXT' | 'NEXT';
+
+export interface ShadowCardPolicy {
+  id: string;
+  type: ShadowCoachCardType;
+  label: string;
+  enabled: boolean;
+  objective: string;
+  trigger: string;
+  instructions: string;
+  priority: number;
+  maxActive: number;
+  example: string;
+}
+
+export interface ShadowProfile {
+  version: 1;
+  id: string;
+  revision: number;
+  name: string;
+  mission: string;
+  style: string;
+  watchFor: string[];
+  forbiddenBehaviors: string[];
+  cardPolicies: ShadowCardPolicy[];
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShadowPreparation {
+  brief: MeetingBrief;
+  profile: ShadowProfile;
+  retainCoachHistory: boolean;
+}
+
+export interface ShadowBriefProposal {
+  field: 'context.notes' | 'profile.watchFor';
+  value: string | string[];
+  sources: Array<{ provider: string; fileName: string }>;
+  confidence: number;
+  generatedAt: string;
+}
+
+export interface ShadowRunState {
+  run: null | {
+    id: string;
+    meetingSessionId: string;
+    status: 'STARTING' | 'RUNNING' | 'ENDING' | 'ENDED' | 'ERROR' | 'INTERRUPTED';
+    recordingEnabledAtStart: boolean;
+    retainCoachHistory: boolean;
+    startedAt: number;
+    endedAt: number | null;
+    interruptedAt: number | null;
+  };
+  activeRevision: number;
+  brief: MeetingBrief | null;
+  profile: ShadowProfile | null;
+}
+
+export interface ShadowHistory {
+  runs: Array<NonNullable<ShadowRunState['run']>>;
+  revisions: Array<{
+    id: string;
+    runId: string;
+    revision: number;
+    source: 'DEFAULT' | 'MANUAL' | 'PREVIOUS' | 'RAG' | 'LIVE_UPDATE';
+    briefSnapshot: MeetingBrief;
+    profileSnapshot: ShadowProfile;
+    status: 'CANDIDATE' | 'ACTIVE' | 'REJECTED';
+    createdAt: number;
+    effectiveFromGeneration: number | null;
+  }>;
+  events: Array<{
+    id: string;
+    runId: string;
+    configRevision: number;
+    turnId: string;
+    generation: number;
+    cardId: string;
+    cardType: ShadowCoachCardType;
+    eventType: 'CREATED' | 'UPDATED' | 'RESOLVED' | 'REMOVED' | 'EXPIRED' | 'PINNED' | 'UNPINNED' | 'IGNORED';
+    text: string;
+    rationale: string;
+    evidence: string[];
+    priority: number;
+    confidence: number;
+    generatedAt: number;
+    displayedAt: number | null;
+    userActionAt: number | null;
+  }>;
 }
 
 export interface ShadowCoachCard {
   id: string;
-  type: 'SAY_NOW' | 'ASK' | 'WATCH';
+  type: ShadowCoachCardType;
   title: string;
   body: string;
   rationale: string;
@@ -325,6 +419,17 @@ declare global {
       meetingGetAudioState: () => Promise<MeetingAudioState>;
       meetingGetBrief: () => Promise<MeetingBrief>;
       meetingSaveBrief: (brief: MeetingBrief) => Promise<MeetingBrief>;
+      shadowGetPreparation: () => Promise<ShadowPreparation>;
+      shadowRequestPreparation: () => Promise<boolean>;
+      shadowGetRunState: () => Promise<ShadowRunState>;
+      shadowComposeBrief: (configuration: Pick<ShadowPreparation, 'brief' | 'profile'>) => Promise<{ brief: MeetingBrief; profile: ShadowProfile; proposals: ShadowBriefProposal[] }>;
+      shadowSaveDefault: (configuration: ShadowPreparation) => Promise<ShadowPreparation>;
+      shadowStart: (configuration: ShadowPreparation) => Promise<MeetingToggleResult>;
+      shadowUpdateConfig: (configuration: Pick<ShadowPreparation, 'brief' | 'profile'>) => Promise<ShadowRunState>;
+      shadowEnd: () => Promise<MeetingToggleResult>;
+      shadowGetHistory: (sessionId: string) => Promise<ShadowHistory | null>;
+      shadowExportHistory: (sessionId: string) => Promise<string | null>;
+      shadowDeleteHistory: (sessionId: string, confirmed: boolean) => Promise<boolean>;
       meetingGetCoachBoard: () => Promise<ShadowCoachBoard>;
       meetingUpdateCoachCard: (action: { id: string; pinned?: boolean; ignored?: boolean }) => Promise<ShadowCoachBoard>;
       meetingSetRecordingEnabled: (enabled: boolean) => Promise<MeetingToggleResult>;
@@ -339,6 +444,9 @@ declare global {
       onShadowConnectionState: (callback: (state: Pick<MeetingAudioState, 'shadowConnection'> & { error?: string }) => void) => () => void;
       onShadowGhostReplyDelta: (callback: (delta: ShadowGhostDelta) => void) => () => void;
       onShadowCoachBoard: (callback: (board: ShadowCoachBoard) => void) => () => void;
+      onShadowRunState: (callback: (state: ShadowRunState) => void) => () => void;
+      onShadowPreparationRequested: (callback: () => void) => () => void;
+      onShadowHistoryDegraded: (callback: (state: { message: string }) => void) => () => void;
       onTranscriptUpdate: (callback: (data: {
         text: string;
         isFinal: boolean;

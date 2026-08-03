@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
+import { writeFile } from 'fs/promises'
 import { AudioRouter } from './audio/audioRouter'
 import { deleteRecordingDirectory, recoverInterruptedRecordings } from './audio/recordingRecovery'
 import { RecordingRoute } from './audio/recordingRoute'
@@ -11,11 +12,16 @@ import { PostMeetingProcessor } from './postmeeting/postMeetingProcessor'
 import { ArtifactPackService } from './postmeeting/artifactPackService'
 import { RetentionService } from './privacy/retentionService'
 import { BriefService } from './meeting/briefService'
+import { normalizeMeetingBrief } from './meeting/briefService'
+import { ShadowProfileService, normalizeShadowProfile } from './meeting/shadowProfileService'
+import { ShadowRunService } from './meeting/shadowRunService'
+import { BriefComposer } from './meeting/briefComposer'
 import { MeetingStateStore } from './meeting/meetingStateStore'
 import { LocalRagProvider } from './knowledge/localRagProvider'
 import { ShadowSession } from './realtime/shadowSession'
 import { CoachBoardStore } from './realtime/coachBoardStore'
 import { getSetting } from './store'
+import { databaseService } from './services/database'
 import {
   setCaptureExitCallback,
   setProcessedAudioCallback,
@@ -47,12 +53,17 @@ export class AudioManager {
   private readonly shadowSession: ShadowSession
   private readonly router: AudioRouter
   private readonly briefService: BriefService
+  private readonly shadowProfileService: ShadowProfileService
+  private readonly shadowRunService: ShadowRunService
   private readonly meetingStateStore: MeetingStateStore
   private readonly knowledgeProvider: LocalRagProvider
   private readonly coachBoardStore = new CoachBoardStore()
+  private activeMeetingSessionId: string | null = null
+  private activeMeetingStartedAt: number | null = null
 
   constructor() {
     this.briefService = new BriefService()
+    this.shadowProfileService = new ShadowProfileService()
     this.meetingStateStore = new MeetingStateStore(this.briefService.peek())
     this.knowledgeProvider = new LocalRagProvider({
       getModeId: () => this.briefService.peek().context.modeId,
@@ -92,6 +103,7 @@ export class AudioManager {
     this.shadowSession = new ShadowSession({
       getApiKey: () => getSetting('openaiApiKey'),
       getBrief: () => this.briefService.peek(),
+      getProfile: () => this.shadowProfileService.peek(),
       knowledgeProvider: this.knowledgeProvider,
       meetingStateStore: this.meetingStateStore,
       onConnectionState: (connection, error) => {
@@ -103,6 +115,7 @@ export class AudioManager {
       },
       onCoachFrame: (frame) => {
         this.meetingStateStore.applyCoachFrame(frame)
+        this.shadowRunService.applyCoachFrame(frame)
         this.broadcast('shadow:coach-board', this.coachBoardStore.applyFrame(frame))
       },
       onMetric: (metric) => {
@@ -119,6 +132,15 @@ export class AudioManager {
       onStateChanged: (state) => this.broadcastState(state),
     })
 
+    this.shadowRunService = new ShadowRunService({
+      startShadow: async () => { await this.router.setShadowEnabled(true) },
+      stopShadow: async () => { await this.router.setShadowEnabled(false) },
+      updateRealtimeInstructions: (brief, profile) => this.shadowSession.updateConfiguration(brief, profile),
+      getNextGeneration: () => this.shadowSession.getNextGeneration(),
+      onStateChanged: (snapshot) => this.broadcast('shadow:run-state', snapshot),
+      onHistoryDegraded: (message) => this.broadcast('shadow:history-degraded', { message }),
+    })
+
     setProcessedAudioCallback((frame) => this.router.handleFrame(frame))
     setCaptureExitCallback((reason) => {
       const details = reason.stderrTail
@@ -127,6 +149,8 @@ export class AudioManager {
       this.broadcastError('Capture audio interrompue', details)
       void this.router.handleCaptureExit('CAPTURE_DIED').catch((error) => {
         log.error('Failed to close routes after capture exit:', error)
+      }).finally(() => {
+        try { this.shadowRunService.interrupt() } catch (error) { log.warn('Could not mark Shadow run interrupted:', error) }
       })
     })
     this.registerIpcHandlers()
@@ -148,6 +172,14 @@ export class AudioManager {
 
   async initialize(): Promise<void> {
     const brief = await this.briefService.get()
+    await this.shadowProfileService.get()
+    let recoveredRuns = 0
+    try {
+      recoveredRuns = this.shadowRunService.initialize()
+    } catch (error) {
+      log.warn('Shadow run recovery unavailable before database initialization:', error)
+    }
+    if (recoveredRuns > 0) log.warn(`Recovered ${recoveredRuns} interrupted Shadow run(s)`)
     this.meetingStateStore.reset(brief)
     const baseDirectory = this.recordingsDirectory()
     await this.postMeetingProcessor.resumePending(baseDirectory)
@@ -161,7 +193,9 @@ export class AudioManager {
   }
 
   async shutdown(): Promise<void> {
+    await this.shadowRunService.end()
     await this.router.stopAll('APP_SHUTDOWN')
+    this.endMeetingSession()
   }
 
   private registerIpcHandlers(): void {
@@ -173,6 +207,113 @@ export class AudioManager {
       if (!this.router.getState().captureActive) this.meetingStateStore.reset(brief)
       return brief
     })
+    ipcMain.handle('shadow:get-preparation', async () => ({
+      brief: await this.briefService.get(),
+      profile: await this.shadowProfileService.get(),
+      retainCoachHistory: true,
+    }))
+    ipcMain.handle('shadow:request-preparation', () => {
+      if (this.dashboardWindow && !this.dashboardWindow.isDestroyed()) {
+        this.dashboardWindow.show()
+        this.dashboardWindow.focus()
+      }
+      this.broadcast('shadow:open-preparation', true)
+      return true
+    })
+    ipcMain.handle('shadow:get-run-state', () => this.shadowRunService.getSnapshot())
+    ipcMain.handle('shadow:compose-brief', async (_event, value: unknown) => {
+      if (!value || typeof value !== 'object') throw new Error('Configuration Shadow invalide.')
+      const input = value as { brief?: unknown; profile?: unknown }
+      const now = new Date().toISOString()
+      const brief = normalizeMeetingBrief(input.brief, now)
+      const profile = normalizeShadowProfile(input.profile, now)
+      return new BriefComposer(this.knowledgeProvider).compose(brief, profile)
+    })
+    ipcMain.handle('shadow:save-default', async (_event, value: unknown) => {
+      if (!value || typeof value !== 'object') throw new Error('Configuration Shadow invalide.')
+      const input = value as { brief?: unknown; profile?: unknown; retainCoachHistory?: unknown }
+      const now = new Date().toISOString()
+      const brief = await this.briefService.save(normalizeMeetingBrief(input.brief, now))
+      const profile = await this.shadowProfileService.save(normalizeShadowProfile(input.profile, now))
+      try { databaseService.saveShadowProfile(profile) } catch (error) { log.warn('Could not index default Shadow profile:', error) }
+      if (!this.router.getState().captureActive) this.meetingStateStore.reset(brief)
+      return { brief, profile, retainCoachHistory: input.retainCoachHistory !== false }
+    })
+    ipcMain.handle('shadow:start', async (_event, value: unknown): Promise<ToggleResult> => {
+      if (!value || typeof value !== 'object') return this.failure('Configuration Shadow invalide.')
+      const input = value as { brief?: unknown; profile?: unknown; retainCoachHistory?: unknown }
+      const permissionError = await this.ensureMacPermissions()
+      if (permissionError) return this.failure(permissionError)
+      const now = new Date().toISOString()
+      const brief = normalizeMeetingBrief(input.brief, now)
+      const profile = normalizeShadowProfile(input.profile, now)
+      const retainCoachHistory = input.retainCoachHistory !== false
+      const sessionId = this.ensureMeetingSession(brief.context.modeId, brief.objective)
+      try {
+        await this.briefService.save(brief)
+        await this.shadowProfileService.save(profile)
+        await this.shadowRunService.start({
+          meetingSessionId: sessionId,
+          recordingEnabledAtStart: this.router.getState().recordingEnabled,
+          retainCoachHistory,
+          brief: this.briefService.peek(),
+          profile: this.shadowProfileService.peek(),
+        })
+        this.meetingStateStore.reset(this.briefService.peek())
+        await this.showOverlayAfterStart()
+        return { success: true, state: this.router.getState() }
+      } catch (error) {
+        if (!this.router.getState().recordingEnabled) this.endMeetingSession()
+        return this.failure(error instanceof Error ? error.message : String(error))
+      }
+    })
+    ipcMain.handle('shadow:update-config', async (_event, value: unknown) => {
+      if (!value || typeof value !== 'object') throw new Error('Configuration Shadow invalide.')
+      const input = value as { brief?: unknown; profile?: unknown }
+      const now = new Date().toISOString()
+      const brief = normalizeMeetingBrief(input.brief, now)
+      const profile = normalizeShadowProfile(input.profile, now)
+      const snapshot = await this.shadowRunService.updateConfiguration({ brief, profile })
+      await this.briefService.save(brief)
+      await this.shadowProfileService.save(profile)
+      this.meetingStateStore.updateBrief(this.briefService.peek())
+      return snapshot
+    })
+    ipcMain.handle('shadow:end', async (): Promise<ToggleResult> => {
+      try {
+        await this.shadowRunService.end()
+        this.coachBoardStore.clear()
+        this.broadcast('shadow:coach-board', this.coachBoardStore.getSnapshot())
+        if (!this.router.getState().recordingEnabled) this.endMeetingSession()
+        return { success: true, state: this.router.getState() }
+      } catch (error) {
+        return this.failure(error instanceof Error ? error.message : String(error))
+      }
+    })
+    ipcMain.handle('shadow:get-history', (_event, sessionId: unknown) => {
+      if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) return null
+      return databaseService.getShadowHistoryForSession(sessionId)
+    })
+    ipcMain.handle('shadow:export-history', async (_event, sessionId: unknown) => {
+      if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) return null
+      const history = databaseService.getShadowHistoryForSession(sessionId)
+      if (!history) return null
+      const selection = await dialog.showSaveDialog(this.dashboardWindow ?? undefined, {
+        title: 'Exporter l’historique Shadow',
+        defaultPath: `shadow-${sessionId}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (selection.canceled || !selection.filePath) return null
+      await writeFile(selection.filePath, `${JSON.stringify(history, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+      return selection.filePath
+    })
+    ipcMain.handle('shadow:delete-history', (_event, value: unknown) => {
+      if (!value || typeof value !== 'object') return false
+      const input = value as { sessionId?: unknown; confirmed?: unknown }
+      if (typeof input.sessionId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(input.sessionId) || input.confirmed !== true) return false
+      if (this.shadowRunService.getSnapshot().run?.meetingSessionId === input.sessionId && this.router.getState().shadowEnabled) return false
+      return databaseService.deleteShadowHistoryForSession(input.sessionId) > 0
+    })
 
     ipcMain.handle('meeting:get-coach-board', () => this.coachBoardStore.getSnapshot())
     ipcMain.handle('meeting:update-coach-card', (_event, value: unknown) => {
@@ -182,6 +323,9 @@ export class AudioManager {
       let snapshot = this.coachBoardStore.getSnapshot()
       if (typeof action.pinned === 'boolean') snapshot = this.coachBoardStore.setPinned(action.id, action.pinned)
       if (typeof action.ignored === 'boolean') snapshot = this.coachBoardStore.setIgnored(action.id, action.ignored)
+      const card = snapshot.cards.find((candidate) => candidate.id === action.id)
+      if (card && typeof action.pinned === 'boolean') this.shadowRunService.recordUserAction(card, action.pinned ? 'PINNED' : 'UNPINNED')
+      if (card && action.ignored === true) this.shadowRunService.recordUserAction(card, 'IGNORED')
       this.broadcast('shadow:coach-board', snapshot)
       return snapshot
     })
@@ -194,24 +338,29 @@ export class AudioManager {
         const permissionError = await this.ensureMacPermissions()
         if (permissionError) return this.failure(permissionError)
       }
-      return this.toggle(() => this.router.setRecordingEnabled(enabled), 'Enregistrer')
+      if (enabled) {
+        const brief = this.briefService.peek()
+        this.ensureMeetingSession(brief.context.modeId, brief.objective)
+      }
+      const result = await this.toggle(() => this.router.setRecordingEnabled(enabled), 'Enregistrer')
+      if (result.success && !enabled && !this.router.getState().shadowEnabled) this.endMeetingSession()
+      return result
     })
 
     ipcMain.handle('meeting:set-shadow-enabled', async (_event, enabled: unknown): Promise<ToggleResult> => {
       if (typeof enabled !== 'boolean') {
         return this.failure('L’état Mode Shadow doit être un booléen.')
       }
-      if (enabled) {
-        const permissionError = await this.ensureMacPermissions()
-        if (permissionError) return this.failure(permissionError)
-      }
-      return this.toggle(() => this.router.setShadowEnabled(enabled), 'Mode Shadow')
+      if (enabled) return this.failure('Prépare et confirme la session Shadow avant de l’activer.')
+      return this.toggle(() => this.shadowRunService.end().then(() => undefined), 'Mode Shadow')
     })
 
     ipcMain.handle('meeting:end', async (): Promise<ToggleResult> => {
+      try { await this.shadowRunService.end() } catch (error) { log.warn('Shadow run did not close cleanly:', error) }
       const result = await this.toggle(() => this.router.stopAll('MEETING_ENDED'), 'Réunion')
       this.coachBoardStore.clear()
       this.broadcast('shadow:coach-board', this.coachBoardStore.getSnapshot())
+      this.endMeetingSession()
       return result
     })
 
@@ -267,6 +416,63 @@ export class AudioManager {
 
   private failure(error: string): ToggleResult {
     return { success: false, error, state: this.router.getState() }
+  }
+
+  private showOverlayAfterStart(): void {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return
+    try {
+      this.overlayWindow.showInactive()
+    } catch (error) {
+      log.warn('Shadow started but overlay could not be shown:', error)
+    }
+  }
+
+  private ensureMeetingSession(modeId: string | null, requestedTitle: string): string {
+    if (this.activeMeetingSessionId) return this.activeMeetingSessionId
+    const now = Date.now()
+    const id = randomUUID()
+    const title = requestedTitle.trim().slice(0, 200) || 'Untitled Session'
+    try {
+      databaseService.createSession({
+        id,
+        title,
+        transcript: [],
+        aiResponses: [],
+        summary: null,
+        insightsJson: null,
+        modeId,
+        durationSeconds: 0,
+        startedAt: now,
+        endedAt: null,
+      })
+      this.broadcast('sessions:list-updated')
+      this.broadcast('session:updated', { id, title, startedAt: now })
+    } catch (error) {
+      // Unit-level audio tests intentionally construct AudioManager before
+      // the app database. Production initializes SQLite before user input.
+      log.warn('Meeting session journal unavailable:', error)
+    }
+    this.activeMeetingSessionId = id
+    this.activeMeetingStartedAt = now
+    return id
+  }
+
+  private endMeetingSession(): void {
+    if (!this.activeMeetingSessionId || !this.activeMeetingStartedAt) return
+    const id = this.activeMeetingSessionId
+    const endedAt = Date.now()
+    try {
+      databaseService.updateSession(id, {
+        endedAt,
+        durationSeconds: Math.max(0, Math.round((endedAt - this.activeMeetingStartedAt) / 1_000)),
+      })
+      this.broadcast('sessions:list-updated')
+      this.broadcast('session:updated', null)
+    } catch (error) {
+      log.warn('Could not finalize meeting session journal:', error)
+    }
+    this.activeMeetingSessionId = null
+    this.activeMeetingStartedAt = null
   }
 
   private async ensureMacPermissions(): Promise<string | null> {

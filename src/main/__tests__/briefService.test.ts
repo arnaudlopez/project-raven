@@ -10,7 +10,7 @@ describe('BriefService', () => {
     const filePath = join(directory, 'brief.json')
     const service = new BriefService({ filePath, now: () => new Date('2026-08-02T20:00:00.000Z') })
     const initial = await service.get()
-    expect(initial).toMatchObject({ version: 1, revision: 1, objective: expect.any(String) })
+    expect(initial).toMatchObject({ version: 2, revision: 1, narrative: expect.any(String), objective: expect.any(String) })
 
     const saved = await service.save({
       ...initial,

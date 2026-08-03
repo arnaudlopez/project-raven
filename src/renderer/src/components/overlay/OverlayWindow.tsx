@@ -107,6 +107,7 @@ export function OverlayWindow() {
     cleanupResize,
     OVERLAY_DEFAULT_COMPACT_HEIGHT,
     OVERLAY_DEFAULT_EXPANDED_HEIGHT,
+    PANEL_EDGE_MARGIN,
   } = resize
 
   // Hit-test refs (shared between passthrough and resize rail rendering)
@@ -501,7 +502,18 @@ export function OverlayWindow() {
   const handleToggleShadow = useCallback(async () => {
     setIsStarting(true)
     try {
-      const result = await window.raven.meetingSetShadowEnabled(!shadowEnabled)
+      if (!shadowEnabled) {
+        await window.raven.shadowRequestPreparation()
+        pushNotification({
+          id: `shadow-prepare-${Date.now()}`,
+          title: 'Prépare la session Shadow',
+          body: 'Valide le brief et les cartes dans la fenêtre Raven avant de démarrer.',
+          type: 'info',
+          autoDismissMs: 6000,
+        })
+        return
+      }
+      const result = await window.raven.shadowEnd()
       setAudioState(result.state)
       if (!result.success) {
         pushNotification({
@@ -733,6 +745,14 @@ export function OverlayWindow() {
   }, [activeTab])
 
   useEffect(() => {
+    if (coachBoard.cards.length > 0 && activeTab === 'responses' && responseAreaRef.current) {
+      requestAnimationFrame(() => {
+        responseAreaRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      })
+    }
+  }, [activeTab, coachBoard.generation, coachBoard.cards.length])
+
+  useEffect(() => {
     if (isMeetingActive && !hasResponse) {
       setActiveTab('transcript')
     }
@@ -750,11 +770,15 @@ export function OverlayWindow() {
 
   useEffect(() => {
     if (isPanelExpanded && !panelHeight) {
-      setPanelHeight(OVERLAY_DEFAULT_EXPANDED_HEIGHT)
+      setPanelHeight(Math.min(
+        OVERLAY_DEFAULT_EXPANDED_HEIGHT,
+        window.innerHeight - PANEL_EDGE_MARGIN * 2,
+      ))
+      setPanelBottom(PANEL_EDGE_MARGIN)
     } else if (!isPanelExpanded) {
       setPanelHeight(undefined)
     }
-    // panelHeight, setPanelHeight, OVERLAY_DEFAULT_EXPANDED_HEIGHT:
+    // panelHeight, setters and constants:
     // panelHeight omitted because we want this to only run on expand/
     // collapse; setPanelHeight is stable; the constant is a module-level
     // literal and cannot change.
@@ -1001,7 +1025,7 @@ export function OverlayWindow() {
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
                 >
-                  Responses
+                  Coach
                 </button>
               )}
               <button
@@ -1028,7 +1052,7 @@ export function OverlayWindow() {
           {/* Response Area */}
           {hasResponse && activeTab === 'responses' && (
             <div className="relative flex-1 min-h-0">
-            <div ref={responseAreaRef} onScroll={handleResponseScroll} className="overlay-scroll h-full overflow-y-auto px-4 pt-4 pb-4 space-y-4" style={{ maskImage: 'linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%)' }}>
+            <div ref={responseAreaRef} onScroll={handleResponseScroll} className="overlay-scroll h-full overflow-y-auto px-5 py-5 space-y-5">
               <CoachBoard
                 board={coachBoard}
                 onUpdate={(action) => {

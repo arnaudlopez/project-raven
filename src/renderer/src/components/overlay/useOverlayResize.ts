@@ -2,21 +2,22 @@ import { useState, useCallback, useRef, type MouseEvent as ReactMouseEvent } fro
 
 export type ResizeEdge = 'left' | 'right' | 'bottom'
 
-const OVERLAY_MIN_WIDTH = 480
-const OVERLAY_DEFAULT_WIDTH = 480
+const OVERLAY_MIN_WIDTH = 560
+const OVERLAY_DEFAULT_WIDTH = 840
 const OVERLAY_COMPACT_MIN_HEIGHT = 210
 const OVERLAY_DEFAULT_COMPACT_HEIGHT = 216
 const OVERLAY_EXPANDED_MIN_HEIGHT = 350
-const OVERLAY_DEFAULT_EXPANDED_HEIGHT = 500
+const OVERLAY_DEFAULT_EXPANDED_HEIGHT = 1200
 const PANEL_EDGE_MARGIN = 20
 
 export function useOverlayResize() {
-  const [panelWidth, setPanelWidth] = useState(OVERLAY_DEFAULT_WIDTH)
+  const initialPanelWidth = Math.min(OVERLAY_DEFAULT_WIDTH, Math.max(OVERLAY_MIN_WIDTH, window.innerWidth - PANEL_EDGE_MARGIN * 2))
+  const [panelWidth, setPanelWidth] = useState(initialPanelWidth)
   const [panelBottom, setPanelBottom] = useState(() =>
     Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerHeight - OVERLAY_DEFAULT_COMPACT_HEIGHT) / 2))
   )
   const [panelRight, setPanelRight] = useState(() =>
-    Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerWidth - OVERLAY_DEFAULT_WIDTH) / 2))
+    Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerWidth - initialPanelWidth) / 2))
   )
   const [panelHeight, setPanelHeight] = useState<number | undefined>(undefined)
   const [hoveredResizeEdge, setHoveredResizeEdge] = useState<ResizeEdge | null>(null)
@@ -90,10 +91,13 @@ export function useOverlayResize() {
   }, [panelWidth, panelRight, panelBottom, panelHeight])
 
   const handleResizeDoubleClick = useCallback((isPanelExpanded: boolean) => {
-    const h = isPanelExpanded ? OVERLAY_DEFAULT_EXPANDED_HEIGHT : OVERLAY_DEFAULT_COMPACT_HEIGHT
-    setPanelWidth(OVERLAY_DEFAULT_WIDTH)
-    setPanelHeight(isPanelExpanded ? OVERLAY_DEFAULT_EXPANDED_HEIGHT : undefined)
-    setPanelRight(Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerWidth - OVERLAY_DEFAULT_WIDTH) / 2)))
+    const width = Math.min(OVERLAY_DEFAULT_WIDTH, Math.max(OVERLAY_MIN_WIDTH, window.innerWidth - PANEL_EDGE_MARGIN * 2))
+    const h = isPanelExpanded
+      ? Math.min(OVERLAY_DEFAULT_EXPANDED_HEIGHT, window.innerHeight - PANEL_EDGE_MARGIN * 2)
+      : OVERLAY_DEFAULT_COMPACT_HEIGHT
+    setPanelWidth(width)
+    setPanelHeight(isPanelExpanded ? h : undefined)
+    setPanelRight(Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerWidth - width) / 2)))
     setPanelBottom(Math.max(PANEL_EDGE_MARGIN, Math.round((window.innerHeight - h) / 2)))
   }, [])
 

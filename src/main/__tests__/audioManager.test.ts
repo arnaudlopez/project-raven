@@ -79,6 +79,8 @@ const { shadow, shadowOptions } = vi.hoisted(() => ({
     handleFrame: vi.fn(),
     start: vi.fn().mockResolvedValue(undefined),
     stop: vi.fn().mockResolvedValue(undefined),
+    updateConfiguration: vi.fn().mockResolvedValue(undefined),
+    getNextGeneration: vi.fn(() => 1),
   },
   shadowOptions: {
     current: null as null | {
@@ -106,6 +108,20 @@ vi.mock('../permissions', () => ({
 
 const mockGetSetting = vi.hoisted(() => vi.fn(() => 'sk-test'))
 vi.mock('../store', () => ({ getSetting: mockGetSetting }))
+
+const mockDatabase = vi.hoisted(() => ({
+  createSession: vi.fn((session: unknown) => session),
+  updateSession: vi.fn(),
+  saveShadowProfile: vi.fn(),
+  createShadowRun: vi.fn(),
+  updateShadowRun: vi.fn(),
+  addShadowConfigRevision: vi.fn(),
+  setShadowConfigRevisionStatus: vi.fn(),
+  addCoachCardEvent: vi.fn(),
+  getShadowHistoryForSession: vi.fn(() => null),
+  recoverInterruptedShadowRuns: vi.fn(() => 0),
+}))
+vi.mock('../services/database', () => ({ databaseService: mockDatabase }))
 
 const mockUpdateTrayRecordingState = vi.hoisted(() => vi.fn())
 vi.mock('../trayManager', () => ({ updateTrayRecordingState: mockUpdateTrayRecordingState }))
@@ -155,6 +171,15 @@ async function invoke(channel: string, ...args: unknown[]) {
   }>
 }
 
+async function startShadow() {
+  const preparation = await handlers['shadow:get-preparation']({})
+  return invoke('shadow:start', preparation)
+}
+
+async function endShadow() {
+  return invoke('shadow:end')
+}
+
 describe('AudioManager meeting audio boundary', () => {
   let manager: AudioManager
 
@@ -198,6 +223,15 @@ describe('AudioManager meeting audio boundary', () => {
     expect(manager.getIsRecording()).toBe(false)
   })
 
+  it('opens and edits preparation without starting capture or Realtime', async () => {
+    const preparation = await handlers['shadow:get-preparation']({}) as { brief: unknown; profile: unknown; retainCoachHistory: boolean }
+    expect(preparation).toMatchObject({ retainCoachHistory: true })
+    await handlers['shadow:save-default']({}, preparation)
+    expect(mockStartCapture).not.toHaveBeenCalled()
+    expect(shadow.start).not.toHaveBeenCalled()
+    expect(manager.getState()).toMatchObject({ captureActive: false, shadowEnabled: false })
+  })
+
   it('rejects ambiguous non-boolean toggle payloads', async () => {
     const result = await invoke('meeting:set-recording-enabled', 'true')
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('booléen') })
@@ -214,16 +248,17 @@ describe('AudioManager meeting audio boundary', () => {
   })
 
   it('runs Shadow alone without creating a recording artifact', async () => {
-    const result = await invoke('meeting:set-shadow-enabled', true)
+    const result = await startShadow()
     expect(result).toMatchObject({ success: true, state: { recordingEnabled: false, shadowEnabled: true } })
     expect(shadow.start).toHaveBeenCalledOnce()
     expect(recording.start).not.toHaveBeenCalled()
     expect(mockStartCapture).toHaveBeenCalledOnce()
+    expect(mockDatabase.createShadowRun.mock.invocationCallOrder[0]).toBeLessThan(shadow.start.mock.invocationCallOrder[0])
   })
 
   it('shares one capture while both routes are active', async () => {
     await invoke('meeting:set-recording-enabled', true)
-    await invoke('meeting:set-shadow-enabled', true)
+    await startShadow()
     expect(mockStartCapture).toHaveBeenCalledOnce()
 
     await invoke('meeting:set-recording-enabled', false)
@@ -232,7 +267,7 @@ describe('AudioManager meeting audio boundary', () => {
     expect(mockStopCapture).not.toHaveBeenCalled()
     expect(manager.getState()).toMatchObject({ captureActive: true, shadowEnabled: true })
 
-    await invoke('meeting:set-shadow-enabled', false)
+    await endShadow()
     expect(shadow.stop).toHaveBeenCalledOnce()
     expect(mockStopCapture).toHaveBeenCalledOnce()
   })
@@ -244,7 +279,7 @@ describe('AudioManager meeting audio boundary', () => {
     expect(recording.handleFrame).toHaveBeenCalledOnce()
     expect(shadow.handleFrame).not.toHaveBeenCalled()
 
-    await invoke('meeting:set-shadow-enabled', true)
+    await startShadow()
     callback(frame(2))
     expect(recording.handleFrame).toHaveBeenCalledTimes(2)
     expect(shadow.handleFrame).toHaveBeenCalledOnce()
@@ -265,7 +300,7 @@ describe('AudioManager meeting audio boundary', () => {
 
   it('rolls back capture if the first Shadow startup fails', async () => {
     shadow.start.mockRejectedValueOnce(new Error('Realtime unavailable'))
-    const result = await invoke('meeting:set-shadow-enabled', true)
+    const result = await startShadow()
     expect(result).toMatchObject({ success: false, error: 'Realtime unavailable' })
     expect(mockStartCapture).not.toHaveBeenCalled()
     expect(manager.getState()).toMatchObject({ captureActive: false, shadowEnabled: false })
@@ -330,7 +365,7 @@ describe('AudioManager meeting audio boundary', () => {
 
   it('revokes recording after a local write error without stopping Shadow', async () => {
     await invoke('meeting:set-recording-enabled', true)
-    await invoke('meeting:set-shadow-enabled', true)
+    await startShadow()
     recordingOptions.current?.onError?.(new Error('disk full'))
     await vi.waitFor(() => expect(manager.getState().recordingEnabled).toBe(false))
     expect(manager.getState().shadowEnabled).toBe(true)
@@ -340,7 +375,7 @@ describe('AudioManager meeting audio boundary', () => {
   it('checks the two macOS capture permissions before either route starts', async () => {
     Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' })
     mockCheckPermissions.mockReturnValue({ ok: false, missing: ['screen'] })
-    const result = await invoke('meeting:set-shadow-enabled', true)
+    const result = await startShadow()
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('Enregistrement de l’écran') })
     expect(shadow.start).not.toHaveBeenCalled()
   })
@@ -357,7 +392,7 @@ describe('AudioManager meeting audio boundary', () => {
   it('stops both routes when native capture exits', async () => {
     const { overlaySend } = attachWindows(manager)
     await invoke('meeting:set-recording-enabled', true)
-    await invoke('meeting:set-shadow-enabled', true)
+    await startShadow()
     const callback = mockSetCaptureExitCallback.mock.calls.at(-1)?.[0] as (reason: { stderrTail: string }) => void
     callback({ stderrTail: 'SCStream exited' })
 
@@ -372,7 +407,7 @@ describe('AudioManager meeting audio boundary', () => {
 
   it('meeting:end and shutdown are idempotent terminal transitions', async () => {
     await invoke('meeting:set-recording-enabled', true)
-    await invoke('meeting:set-shadow-enabled', true)
+    await startShadow()
     const ended = await invoke('meeting:end')
     expect(ended).toMatchObject({ success: true, state: { captureActive: false } })
     await expect(manager.shutdown()).resolves.toBeUndefined()

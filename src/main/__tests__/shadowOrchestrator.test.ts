@@ -97,6 +97,51 @@ describe('ShadowOrchestrator', () => {
     expect(onDelta).not.toHaveBeenCalled()
   })
 
+  it('keeps an in-flight coach update alive when speech resumes', async () => {
+    const onCoachFrame = vi.fn()
+    orchestrator.stop()
+    orchestrator = new ShadowOrchestrator(client, { onCoachFrame })
+    orchestrator.start()
+
+    client.emit({ type: 'input_audio_buffer.committed', item_id: 'item-keep' })
+    client.emit({ type: 'conversation.item.done', item: { id: 'item-keep' } })
+    await Promise.resolve()
+    client.emit({
+      type: 'response.created',
+      response: { id: 'ghost-keep', metadata: { lane: 'ghost_reply', turn_id: 'item-keep', generation: '1' } },
+    })
+    client.emit({
+      type: 'response.created',
+      response: { id: 'coach-keep', metadata: { lane: 'coach_frame', turn_id: 'item-keep', generation: '1' } },
+    })
+
+    client.emit({ type: 'input_audio_buffer.speech_started' })
+
+    expect(client.cancelResponse).toHaveBeenCalledWith('ghost-keep')
+    expect(client.cancelResponse).not.toHaveBeenCalledWith('coach-keep')
+
+    const update = {
+      version: 1,
+      turnId: 'item-keep',
+      generation: 1,
+      topic: 'Mission produit',
+      sourceHint: 'system',
+      createdAt: '2026-08-03T14:00:00.000Z',
+      cards: [{
+        id: 'ask-success', type: 'ASK', title: 'Succès', body: 'Quel résultat validera la mission ?',
+        rationale: 'Le critère manque.', priority: 90, confidence: 0.9, status: 'active',
+        expiresAt: '2026-08-03T14:02:00.000Z',
+      }],
+    }
+    client.emit({
+      type: 'response.function_call_arguments.done',
+      response_id: 'coach-keep',
+      arguments: JSON.stringify(update),
+    })
+
+    expect(onCoachFrame).toHaveBeenCalledWith(update)
+  })
+
   it('rejects response.created events from an obsolete generation', () => {
     client.emit({ type: 'input_audio_buffer.speech_started' })
     client.emit({

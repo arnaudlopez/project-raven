@@ -1,4 +1,4 @@
-import type { CoachCardType } from '../meeting/types'
+import { COACH_CARD_TYPES, type CoachCardType } from '../meeting/types'
 
 export type CoachCardStatus = 'active' | 'resolved' | 'removed'
 
@@ -50,7 +50,7 @@ export const COACH_FRAME_TOOL = {
           required: ['id', 'type', 'title', 'body', 'rationale', 'priority', 'confidence', 'status', 'expiresAt'],
           properties: {
             id: { type: 'string', description: 'Identifiant sémantique stable, réutilisé pour mettre à jour la même carte.' },
-            type: { type: 'string', enum: ['SAY_NOW', 'ASK', 'WATCH'] },
+            type: { type: 'string', enum: COACH_CARD_TYPES },
             title: { type: 'string' },
             body: { type: 'string' },
             rationale: { type: 'string' },
@@ -79,7 +79,7 @@ export function parseCoachFrame(
   const cards: CoachCard[] = []
   for (const candidate of value.cards) {
     if (!isRecord(candidate)) return null
-    const type = enumValue(candidate.type, ['SAY_NOW', 'ASK', 'WATCH'] as const)
+    const type = enumValue(candidate.type, COACH_CARD_TYPES)
     const status = enumValue(candidate.status, ['active', 'resolved', 'removed'] as const)
     const expiresAt = validDate(candidate.expiresAt)
     const id = boundedText(candidate.id, 120)

@@ -389,7 +389,7 @@ export function Header({ stealth, onToggleStealth, audioState, onToggleRecording
               title={audioState?.shadowEnabled ? `Mode Shadow : ${audioState.shadowConnection}` : 'Activer le copilote GPT Realtime'}
             >
               <Layers size={15} />
-              <span>{audioState?.shadowEnabled ? 'Shadow actif' : 'Mode Shadow'}</span>
+              <span>{audioState?.shadowEnabled ? 'Terminer Shadow' : 'Démarrer Shadow'}</span>
             </button>
           </div>
 
