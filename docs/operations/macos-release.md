@@ -2,7 +2,7 @@
 
 ## Portée de cette release candidate
 
-Cette release est macOS Apple Silicon, signée **ad hoc** et destinée au test local. Elle n'est ni signée avec un certificat Developer ID, ni notarized, ni distribuée publiquement. `SuperMemoryProvider` n'est pas activé dans le MVP ; la frontière `KnowledgeProvider` locale reste l'extension prévue.
+Cette release est macOS Apple Silicon et destinée au test local. Sur la machine d'Arnaud, electron-builder découvre automatiquement l'identité autosignée `Raven Local Code Signing 2026` dans le trousseau. Cette identité stabilise les autorisations TCC locales, mais n'est ni un certificat Developer ID, ni une notarisation Apple, et ne convient pas à une distribution publique. En CI sans identité disponible, le paquet smoke reste non signé. `SuperMemoryProvider` n'est pas activé dans le MVP ; la frontière `KnowledgeProvider` locale reste l'extension prévue.
 
 ## Construire sous Node 22
 
@@ -15,12 +15,18 @@ npm run smoke:macos
 
 Le build compile le helper ScreenCaptureKit Swift, l'addon AEC, puis embarque les plugins et bibliothèques GStreamer. Le smoke de lancement utilise un profil temporaire et ne lit ni n'efface les données Raven de l'utilisateur.
 
+Pour sélectionner explicitement l'identité locale si plusieurs certificats de signature sont installés :
+
+```bash
+CSC_NAME="Raven Local Code Signing 2026" npm run build:macos
+```
+
 ## Artefact vérifié le 3 août 2026
 
 - DMG : `release/0.1.0/Raven-Mac-0.1.0-Installer.dmg`
-- Taille : `231225007` octets
-- SHA-256 : `efc5c6334ac4c9b8f724987a3bddef8c66a5d0676e5c41ab29983e9f758df154`
-- Application : Mach-O arm64, hardened runtime, signature ad hoc, aucun TeamIdentifier.
+- Taille : `232326006` octets
+- SHA-256 : `651614292170ec5bc06c62a7381dca28e3e6b3d8988129bc3d251e313ef0d1d6`
+- Application : Mach-O arm64, hardened runtime. La signature dépend de l'identité disponible au moment du build ; le paquet local est signé avec `Raven Local Code Signing 2026` et le paquet CI reste non signé.
 - Ressources natives : `swift/audiocapture`, `raven-aec.node`, 5 plugins et 13 bibliothèques GStreamer.
 
 Le hash change à chaque reconstruction ; il doit être recalculé avant tout transfert.
@@ -31,7 +37,7 @@ Le hash change à chaque reconstruction ; il doit être recalculé avant tout tr
 2. Au premier lancement de cette build non notarized, utiliser clic droit → Ouvrir si Gatekeeper la bloque.
 3. Dans l'onboarding, accorder Microphone puis Enregistrement de l'écran et des sons du système uniquement quand la fonction est activée.
 4. Si macOS demande une relance après l'autorisation écran, quitter puis relancer Raven.
-5. En cas de changement de build/bundle, retirer seulement l'ancienne entrée Raven du panneau concerné puis déclencher de nouveau le bouton Autoriser. Aucun mot de passe administrateur ou `sudo` n'est requis.
+5. Après la première autorisation accordée à une build signée avec `Raven Local Code Signing 2026`, les reconstructions signées par la même identité conservent une exigence de code stable. Si l'identité ou le bundle ID change, retirer seulement l'ancienne entrée Raven du panneau concerné puis déclencher de nouveau le bouton Autoriser.
 
 ## Walkthrough de release
 
@@ -63,4 +69,4 @@ Puis, dans Raven :
 
 ## Ce qui nécessite des identifiants Apple
 
-Une distribution à d'autres utilisateurs devra faire l'objet d'un lot séparé avec certificat Developer ID Application, signature reproductible, notarisation Apple, stapling et validation Gatekeeper sur une machine propre. Cette procédure ne doit jamais présenter l'actuelle signature ad hoc comme équivalente.
+Une distribution à d'autres utilisateurs devra faire l'objet d'un lot séparé avec certificat Developer ID Application, signature reproductible, notarisation Apple, stapling et validation Gatekeeper sur une machine propre. Cette procédure ne doit jamais présenter l'actuel certificat local autosigné comme équivalent.

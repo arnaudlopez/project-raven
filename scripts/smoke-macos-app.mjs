@@ -21,6 +21,30 @@ if (candidates.length !== 1) {
 const executable = candidates[0]
 await access(executable, fsConstants.X_OK)
 
+const appPath = resolve(executable, '..', '..', '..')
+const audioCaptureHelper = join(appPath, 'Contents', 'Resources', 'swift', 'audiocapture')
+await access(audioCaptureHelper, fsConstants.X_OK)
+
+for (const signedTarget of [appPath, audioCaptureHelper]) {
+  const entitlementCheck = await new Promise((resolveCheck, rejectCheck) => {
+    const codesign = spawn('/usr/bin/codesign', ['-d', '--entitlements', ':-', signedTarget], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let codesignOutput = ''
+    codesign.stdout.on('data', (chunk) => { codesignOutput += chunk.toString() })
+    codesign.stderr.on('data', (chunk) => { codesignOutput += chunk.toString() })
+    codesign.once('error', rejectCheck)
+    codesign.once('exit', (code) => resolveCheck({ code, output: codesignOutput }))
+  })
+
+  if (
+    entitlementCheck.code !== 0
+    || !entitlementCheck.output.includes('com.apple.security.device.audio-input')
+  ) {
+    throw new Error(`Audio-input entitlement is missing from packaged target: ${signedTarget}`)
+  }
+}
+
 const userDataDir = await mkdtemp(join(tmpdir(), 'raven-package-smoke-'))
 let output = ''
 let child

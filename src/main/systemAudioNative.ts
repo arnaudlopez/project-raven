@@ -15,6 +15,7 @@ import { join } from 'path'
 import { createRequire } from 'module'
 import { createLogger } from './logger'
 import type { AudioFrame, AudioSource } from './audio/types'
+import { requestScreenRecordingAccess } from './permissions'
 
 const log = createLogger('SystemAudio')
 
@@ -553,8 +554,8 @@ export function registerSystemAudioHandlers(): void {
     return false
   })
 
-  ipcMain.handle('system-audio:request-permission', () => {
-    if (isMac) return systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  ipcMain.handle('system-audio:request-permission', async () => {
+    if (isMac) return (await requestScreenRecordingAccess()).granted
     if (isWindows) return !!loadWindowsModule()?.requestPermission()
     return false
   })

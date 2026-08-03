@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import ravenFullLogo from '../../../../logo/raven_full.svg'
 import { createLogger } from '../lib/logger'
+import { requestScreenRecordingFromGate } from '../lib/macosPermissionRequests'
 
 const log = createLogger('PermissionsGate')
 
@@ -71,14 +72,13 @@ export function PermissionsGate({ onAllGranted }: PermissionsGateProps): JSX.Ele
 
   const handleGrantScreen = async () => {
     try {
-      const hasPerm = await window.raven.systemAudioHasPermission()
-      if (hasPerm) {
+      const result = await requestScreenRecordingFromGate(window.raven)
+      if (result.granted) {
         setScreen('granted')
         setScreenNeedsRestart(false)
         return
       }
-      await window.raven.permissionsOpenScreenRecording()
-      setScreenNeedsRestart(true)
+      setScreenNeedsRestart(result.requiresRelaunch)
     } catch (err) {
       log.warn('Screen grant failed:', err)
     }
